@@ -1,0 +1,33 @@
+name: "elgawa — ECHONET Lite 縁側"
+version: "0.5.0"
+slug: "elgawa"
+description: "ECHONET Lite (profile 2) 家電を Home Assistant へ直結。内蔵 MQTT クライアント + Discovery、公式 MRA データセットは起動時に自動取得（外部依存ゼロ）。"
+arch:
+  - amd64
+  - aarch64
+# ECHONET Lite はマルチキャスト 224.0.23.0:3610 とユニキャスト :3610 を
+# LAN に直接張るためホストネットワークで動かす（bridge network では
+# multicast が届かない）。ports は不要（host network）。
+host_network: true
+# Supervisor に MQTT ブローカー（Mosquitto ad-on）の起動順序と到達性を
+# 宣言。未設定時のブローカー既定はサービスエイリアス core-mosquitto:1883。
+services:
+  - "mqtt:need"
+# registry.sqlite3 はファイル DB。ヒートバックアップの整合性のため cold。
+backup: cold
+# graceful stop 用の猶予（LWT で offline は出るが、明示 offline publish 用）
+timeout: 30
+options:
+  config_toml: |
+    # ECHONET Lite Bridge site config (this box's appliances).
+    # Paste the commented standalone config.toml here if you have one;
+    # storage.db_path and (if empty) mqtt.host are replaced at startup.
+    [mqtt]
+    base_topic = "elgawa"
+    discovery_prefix = "homeassistant"
+
+    [write_policy]
+    default = "deny"
+schema:
+  config_toml: "string"
+stage: experimental

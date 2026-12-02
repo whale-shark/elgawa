@@ -1,0 +1,138 @@
+# elgawa (ECHONET Lite → Home Assistant MQTT bridge) 設定テンプレート
+# 形式は TOML (標準ライブラリ tomllib のみで読み込み、外部依存ゼロ)。
+# 使用方法: このファイルを config/config.toml にコピーし、[mqtt].host 等を環境に合わせて編集してください。
+
+[mqtt]
+# 接続先 MQTT ブローカーのホスト名または IP アドレス。
+host = "192.0.2.10"
+port = 1883
+base_topic = "elgawa"
+discovery_prefix = "homeassistant"
+# ブローカーで認証を有効にしている場合のみ以下をコメント解除:
+# username = "echonet_bridge"
+# password = "パスワード"
+
+[echonet]
+# ECHONET Lite 2 の LAN パラメータ (標準値)。
+port = 3610
+multicast_group = "224.0.23.0"
+# 再スキャン間隔 (全ノードの再発見)。
+scan_interval_s = 900
+# 登録済み機器の値ポーリング間隔 (安全網)。
+poll_interval_s = 300
+# 変更観測 2 層化 (§5.3): MRA が「状変通知しない」と定める EPC (Get でしか
+# 変更を観測できないもの: エアコン温度設定 0xB3、検知系、積算値など) だけを
+# この間隔で再 Get (1 機器 = 1 バッチフレーム、同一機器への自動 Get は読み戻し
+# 含め 60 秒未満間隔にならないようガード)。
+# 0 で無効化 (poll_interval_s の一様ポーリングのみ)。
+# 既定 120 秒: 60 秒未満の連続ポーリングで機器ファームがハングした実測報告
+# (2026-11-16、他ブリッジ) を受け安全側。機器の許容確認後に短縮可。
+poll_fast_s = 120
+# IP 単位の fast tier 上書き (§5.3)。値 = fast 周期秒、0 = そのノードの fast tier
+# と契機再読を完全無効化 (poll_interval_s の一様ポーリングのみ)。ファーム負荷の
+# 懸念があるノード (例: HEMS 中継機やゲートウェイ。multicast 輸送の場合、送信用
+# フレームが subnet 全ノードのスタック処理にも負荷になる) から順に落とす。
+# poll_fast_by_ip = { "192.0.2.50" = 0, "192.0.2.60" = 600 }
+# SetC レート制限: 同一機器への SetC 送出間隔下限秒。0 で無効化。
+# 超過分の書込はキュー (同一 EPC は最新値に coalesce、差し替えは audit 記録)。
+# set_min_gap_s = 2.0
+# 不完全な Get マップを持つ機器へ、MRA スペック候補を 1 回だけ追加
+# probe する (interview あたり 1〜4 フレーム、結果は永続化)。ハング履歴の
+# ある機器では合意が取れてから有効化。
+# spec_topup = true
+# scan seed。scan は multicast グループ (と既知ノード) へしか検索を
+# 送らないため、multicast に応答せず unicast 検索にのみ応答する機器
+# (エアコンの Wi-Fi アダプタ等で実測) はこの IP 指定がないと永久に現れない。
+# scan_seed_ips = ["192.0.2.22"]
+# 運用が明示列挙したベンダー EPC を interview 時の probe 候補に追加
+# (クラスキーは write_policy と同じ書式)
+# extra_probe_epcs = { "0x0130" = ["0xf0", "0xf1"] }
+# 起動時ベンダー範囲セットアップ（未走査の行だけ 0xF0–0xFE を 1 回
+# probe、done 列で永久スキップ）。既定 true。1 回だけ全行再走査:
+# vendor_probe_force = true
+# vendor_probe = true
+# この時間応答がなければ offline (unavailable) 扱い。
+offline_after_s = 900
+
+[discovery]
+# 既定: 各 ECHONET デバイスは個別のまま elgawa-bridge 機器配下 (via_device) に
+# 繋がる (Zigbee2MQTT ブリッジと同じ体験)。true で IP(物理機器)単位に統合。
+# group_by_node = true
+
+# メーカ識別子の指定 (Z2M の external_converters 相当)。機器が Get(0x8A
+# 会員ID/メーカコード, MRA 共通) に応答する場合は**設定なしで自動解決**
+# (起動時ロードの公式一覧で会社名に: tools/fetch_mfr.py → data/mfr/*.xlsx)。
+# mfr_code は 0x8A に応答しない機器への上書き (0x8A 対応機器では設定不要)。
+# 0x82 は規格Version情報であり会員IDは運ばない (docs/architecture.md §7.3)。
+# [devices."192.0.2.50"]
+# キーは "ip" または "ip|EOJ16進6桁" (後者はその EOJ 行のみ対象)。
+# mfr_code = "0xAA"          # 170(10進) = 0000AA (公式企業コード一覧の6桁16進コード)
+# manufacturer = "株式会社〇〇"  # 会員ID不明なら直接表記でも可
+# model = "XYZ-100"
+# name = "示例エアコン"        # group_by_node = true のときのノード名
+# room = "Room A"            # Web コンソールの部屋グループ名（IP 指定で配下 EOJ 共通、ip|EOJ で個別上書き可）
+
+# ベンダー独自 EPC のブロックを「運用者宣言」で分解して表示 (docs/architecture.md §7.3)。
+# 意味はブリッジは推測しない——offset/length のバイト範囲と name はすべて
+# 運用者の宣言。kind は uint(バイト列を符号なし整数として描画) か hex。
+# 読み取り専用 sensor として親ブロックとは別トピックに露出する。ip|EOJ キー必須。
+# [[devices."192.0.2.50|013001".vendor_fields]]
+# epc = "0xf1"               # 親のベンダー EPC
+# offset = 0                 # 開始バイトオフセット
+# length = 1                 # 長さ（バイト）
+# kind = "uint"              # uint | hex
+# name = "計測A（意味未確認）"  # 運用者ラベル（推測で書くこと）
+# unit = "%"                 # 任意（表示専用。意味の保証はない）
+
+[write_policy]
+# SetC (書き込み) の既定方針。既定は deny = 許可リスト以外的一切書き込み不可。
+default = "deny"
+# クラス別許可: キーは EOJ クラス (EchonetClass hex, 例 "0x0135")、値は書き込み可 EPC。
+# 空気清浄器 (0x0135): 動作状態 0x80 = 0x30(ON)/0x31(OFF)。実機検証済 2026-11-16。
+# 家庭用エアコン (0x0130): 動作状態 0x80。実機検証済 2026-11-18 (unicast)。
+# 注意: transport=multicast の機器（group 経由でしか応答しない固件）への SetC も、
+# ブリッジはまず unicast SetC（機器 IP:3610。仕様 v1.14 Part II: "An ECHONET Lite
+# node waits for UDP unicast and multicast packets at port 3610"）を試し、read-back
+# で実行を確認する。SetCRes が無く室内機同期が遅い固件は audit=unicast-unconfirmed
+# となり、後続の poll/Inf で状態が収束する。EOJ が同一の他の採用機器が存在する場合
+# は group 照射だけが残らず抑制される (device-scope 原則)。
+allow_classes = { "0x0135" = ["0x80"] }
+
+[storage]
+# デバイス登録テーブル (SQLite)。ブリッジの相対パスはリポジトリ/サービス起動時カレント基準。
+db_path = "var/registry.sqlite3"
+
+[logging]
+level = "INFO"
+# true にすると送受信フレーム生ログを captures/ に残す (デバッグ用)。
+packet_capture = false
+
+# MRA 参照データセット (© ECHONET コンソーシアム、リポジトリには非コミット。
+# 取得: tools/fetch_mra.py)。自動更新仕様 (2026-11-21):
+#   auto_update  起動時に 1 回、公式ページ https://echonet.jp/spec_mra_rr3/ の
+#                MRA_v*.zip リンク (実測: ページ自体が索引) を検査し、現行より
+#                新しければダウンロードする。既定 false。
+#   適用は次回起動時 (spec/mra が search_dirs 内の最新 MRA_v* を選択)。
+#   通信断・検査失敗は運用に影響しない (offline-first 不変)。
+#   HA 側には update エンティティ「MRA 版」で版数表示・CHECK で再検査。
+# [mra]
+# auto_update = true
+# download_dir = ""                       # 空 = <repo>/data/mra
+# search_dirs = []                        # 追加検索先 (アドオンでは /data 他)
+# 取得元 URL・抽出パターンの上書き（公式サイトの URL や HTML 構造変更時に
+# コード修正なしで追従するための任意設定。環境変数 ELGAWA_MRA_PAGE_URL /
+# ELGAWA_MRA_ZIP_URL / ELGAWA_MRA_HREF_PATTERN / ELGAWA_MFR_URL が最優先）:
+# page_url = "https://echonet.jp/spec_mra_rr3/"
+# zip_url = ""                            # 直接 ZIP URL 指定（HTML 解析をバイパス）
+# href_pattern = ""                       # (?P<href>...) と (?P<ver>...) を含む正規表現
+# mfr_url = "https://echonet.jp/wp/wp-content/uploads/pdf/General/Echonet/ManufacturerCode/list_code.xlsx"
+
+# elgawa 縁側コンソール。ブリッジ内蔵 Web UI: 機器一覧・EPC エクスプローラ・
+# ログストリーム・手動 scan/refresh・SET (HA と同じ SetC ゲート+監査)。
+# HA と無関係にブラウザだけで操作完結。既定 off (serve はヘッドレス)。
+# host="0.0.0.0" で LAN のブラウザから http://<ブリッジPC>:port で開ける。
+# [web]
+# enabled = true
+# host = "127.0.0.1"                      # LAN 公開は "0.0.0.0"
+# port = 8080
+# ring = 800                              # 端末ログリング (SSE 遡及) 件数

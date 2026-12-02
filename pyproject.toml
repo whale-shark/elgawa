@@ -1,0 +1,18 @@
+[project]
+name = "elgawa"
+version = "0.1.0"
+description = "elgawa — ECHONET Lite v2 <-> Home Assistant MQTT bridge (zero external dependencies)"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "whale-shark" }]
+dependencies = []
+
+[project.scripts]
+elgawa = "elgawa.cli.main:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

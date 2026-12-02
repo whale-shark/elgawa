@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
+.venv/
+captures/
+var/
+# Third-party reference data (© KAIT/ECHONET Consortium): MRA, spec v1.14 PDFs, pypdf wheel.
+# Fetch with tools/fetch_mra.py; do not commit.
+data/
+*.log
+.pytest_cache/
+# Local secrets (HA long-lived token etc). Never commit; values must stay off
+# chat/logs — tools read HA-API-KEY from the environment.
+.env
+# Site production config: describes the local installation (devices, IPs).
+# Copy between machines like .env; config.example.toml is the template.
+config/config.toml

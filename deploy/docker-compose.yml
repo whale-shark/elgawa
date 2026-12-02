@@ -1,0 +1,22 @@
+# Demo/test compose. Keep network_mode: host so UDP 3610 multicast works.
+services:
+  sim:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes: ["..:/app"]
+    environment: [PYTHONPATH=src]
+    command: ["python", "-m", "elgawa.sim", "--bind", "0.0.0.0", "--port", "3610"]
+    network_mode: host
+
+  # --- bridge + mosquitto example (disabled) ---
+  # mosquitto:
+  #   image: eclipse-mosquitto:2
+  #   ports: ["1883:1883"]
+  #   volumes: ["./mosquitto:/mosquitto/config"]
+  # bridge:
+  #   build:
+  #     context: ..
+  #     dockerfile: deploy/Dockerfile
+  #   network_mode: host          # ECHONET Lite v2 UDP/3610 + 224.0.23.0
+  #   restart: unless-stopped
+  #   volumes: ["../data:/data"]

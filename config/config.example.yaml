@@ -1,0 +1,32 @@
+# Illustrative config (legacy YAML example; production uses config.example.toml).
+mqtt:
+  # 例: 接続先 MQTT ブローカー (192.0.2.10:1883)。
+  # HAOS アドオン利用時は未指定の場合 core-mosquitto が既定。
+  host: 192.0.2.10
+  port: 1883
+  tls: false
+  # user: echonet_bridge        # ブローカー認証を使用する場合
+  # password: ${MQTT_PASSWORD}
+  base_topic: elgawa
+  discovery_prefix: homeassistant
+
+echonet:
+  # ECHONET Lite v2 ("ECHONET Lite 2") LAN parameters (confirmed 2026-11-14):
+  port: 3610
+  multicast_group: 224.0.23.0
+  # legacy HEMS-edition (EDC frames on UDP/4050) stays opt-in later:
+  legacy_hems: false
+  discovery_interval_s: 900
+  offline_after_s: 90
+  device_rate: { rate_per_s: 1.0, burst: 2 }
+
+write_policy:
+  default: deny
+  # 2026-11-16 実機 SetC 検証済 (空気清浄器 0x013501 0x80: OFF→ON 往復 OK)
+  allow_classes:
+    "0x0135":
+      - epc: 0x80   # 動作状態 (0x30=ON / 0x31=OFF, MRA state_ON-OFF_3031)
+
+logging:
+  level: INFO
+  packet_capture: false
