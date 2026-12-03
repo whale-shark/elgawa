@@ -28,6 +28,7 @@ def _load_text(text: str):
     # workspace-local temp (the system temp is not writable under the
     # file sandbox; var/tmp_* files are the established pattern here)
     p = os.path.join(ROOT, "var", "tmp_addon_test.toml")
+    os.makedirs(os.path.dirname(p), exist_ok=True)
     try:
         with open(p, "w", encoding="utf-8") as fh:
             fh.write(text)

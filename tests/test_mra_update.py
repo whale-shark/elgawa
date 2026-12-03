@@ -217,6 +217,7 @@ class BridgeMraCheckTests(unittest.TestCase):
 
 class ConfigMraSectionTests(unittest.TestCase):
     def _load(self, text: str) -> Path:
+        TMP.mkdir(parents=True, exist_ok=True)
         p = TMP / "tmp_mra_cfg.toml"
         p.write_text(text, encoding="utf-8")
         return p

@@ -260,6 +260,7 @@ class WebConsoleTests(unittest.IsolatedAsyncioTestCase):
 
 class WebConfigSectionTests(unittest.TestCase):
     def _load(self, extra: str, tmp: str = "var/tmp_web_cfg.toml"):
+        os.makedirs(os.path.dirname(tmp), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as fh:
             fh.write('[mqtt]\nhost = "127.0.0.1"\n' + extra)
         return load_config(tmp)
