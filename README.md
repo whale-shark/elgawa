@@ -1,5 +1,9 @@
 # elgawa — ECHONET Lite ↔ Home Assistant MQTT ブリッジ
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)
+![Zero Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
+
 **elgawa**（えりがわ：eL + 縁側）は、ホーム LAN 上の ECHONET Lite 対応家電を MQTT Discovery 経由で Home Assistant に接続するスタンドアロンブリッジです。
 
 Python 3.11+ の標準ライブラリ（`asyncio`・`sqlite3`・`tomllib` 等）のみで動作し、外部パッケージ（`pip` 依存）を一切必要としません。単体プロセス・Docker コンテナ・Home Assistant OS（HAOS）アドオンのいずれの形態でも同一コードベースで稼働します。
@@ -166,5 +170,20 @@ elgawa/
 │   ├── cli/                     # CLI（serve / scan / watch / get / set / audit / addon-config）
 │   └── sim/                     # テスト・動作確認用 ECHONET Lite ノードシミュレータ
 ├── tests/                       # 単体・結合テストスイート（unittest）
-└── tools/                       # データ取得・検証・ミラー同期スクリプト群
+├── tools/                       # データ取得・検証・ミラー同期スクリプト群
+├── LICENSE                      # MIT ライセンス
+├── CONTRIBUTING.md              # コントリビューションガイド
+└── SECURITY.md                  # セキュリティポリシー
 ```
+
+---
+
+## コントリビューション・セキュリティ
+
+- バグ報告やプルリクエストの手順・設計原則は [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
+- 運用上のセキュリティ境界および脆弱性の報告手順は [SECURITY.md](SECURITY.md) を参照してください。
+
+## ライセンス・第三者データについて
+
+- 本ソフトウェアのソースコードは [MIT License](LICENSE) の下で公開されています。
+- 実行時に取得・参照する公式 MRA（Machine Readable Appendix）データセットおよび企業コード一覧（`list_code.xlsx`）の著作権は ECHONET コンソーシアム／神奈川工科大学に帰属します。これらの第三者データは本リポジトリおよびコンテナイメージには同梱していません。
