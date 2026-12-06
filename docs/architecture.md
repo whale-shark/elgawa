@@ -218,7 +218,7 @@ ECHONET Lite にはブローカー型の購読機構がないため、MRA の `a
 | 1 バイト enum / level 範囲で書込可（単一選択肢アクション含む） | `select` | 選択肢は MRA 公式日本語ラベル＋`レベルN` のみ（`readOnly` や `other/undefined` は除外）。待機状態ラベルが存在しない単一アクション（積算リセット・ブザー等）の現在値は捏造せず `unknown` とする |
 | 数値定義（`number_*`）で書込可 | `number` | `min` / `max` / `step` / `unit` を MRA から直接導出。範囲外・刻み外の入力はフレーム送信前に拒否し、機器が範囲外の特殊値（測定不可 `0x7E` 等）を返した現在値もクランプせず `unknown` とする |
 | 構造体（`object` / 時刻等）または MRA 外ベンダー EPC で書込可（49B 以下） | `text` | `"0x..."` 形式の exact-hex 文字列で state と command を完全一致させ、バイト長を `min`/`max`/`pattern` で固定する。ベンダー EPC のデータ幅が後から変化した場合は自動で再構築（re-pin）する（50B 以上は HA `text` 文字数上限を超えるため MQTT raw 書込経路のみ保持） |
-| 上記すべて以外（読取専用・幅未知プレースホルダー等） | `sensor` | enum ラベル、係数・固定スケール適用後の 10 進数値（`Decimal` 厳密計算、電力量 `kWh`・水 `m³`・ガス `m³`・瞬時電力符号付き `W`）、`date` 型（`YYYY-MM-DD`）、ASCII 文字列（`0x8C`/`0x8D`）、6 桁 16 進（`0x8A`）、または生 hex 文字列 |
+| 上記すべて以外（読取専用・幅未知プレースホルダー等） | `sensor` | enum ラベル、係数・固定スケール・公式 MRA 単位付きの 10 進数値（`Decimal` 厳密計算。積算 `kWh`/`m³` は `energy`/`water`/`gas` + `state_class=total`、残量・容量・計測 `L`/`Wh`/`W`/`%`/`°C`/`V`/`A` は `volume_storage`/`energy_storage`/`power`/`temperature`/`humidity`/`voltage`/`current` + `state_class=measurement`、範囲外や `0x7E` 計測不能センチネルは HA 数値エラー防止のため `"None"` で `unknown` 化）、`date` 型（`YYYY-MM-DD`）、ASCII 文字列（`0x8C`/`0x8D`）、6 桁 16 進（`0x8A`）、または生 hex 文字列 |
 
 **ドメイン変更時のゴースト自動消去**:
 ある EPC のエンティティ種別が設定変更等で変化した場合（例: `sensor` → `select`、`text` ↔ `sensor`）、同一 `unique_id` の現在ドメイン以外の全 Discovery トピックへ空の retained ペイロードを送信し、Home Assistant 側に古い重複エンティティが残ることを防ぐ。

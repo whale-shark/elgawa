@@ -312,32 +312,34 @@ class Mra:
         return sorted(epcls)[:limit]
 
     def numeric(self, prop: MraProp) -> tuple[str, "Decimal | None", bool] | None:
-        """Resolve a ``number_*`` $ref body to (unit, multiple, signed).
+        """Resolve a ``number_*`` schema (direct ``$ref`` or ``oneOf`` branch)
+        to ``(unit, multiple, signed)``.
 
-        The definition itself is the authority (its unit / multiple / format
-        fields), used for fixed-scale curation when the property carries no
-        coefficient EPC link (e.g. the cumulative energy family at a HEMS
-        gateway:
-        number_0-999999.999kWh -> raw * 0.001 kWh).
+        The official MRA definition itself is the authority (its unit /
+        multiple / format fields), used for fixed-scale / unit curation when
+        the property carries no coefficient EPC link (e.g. cumulative energy
+        ``number_0-999999.999kWh``, remaining hot water ``number_0-65533L``,
+        or ``oneOf`` temperature sensors pairing ``number_-127-125Celsius``
+        with ``state_UnmeasurableA_7E``).
         """
-        ref = (prop.data or {}).get("$ref")
-        if not isinstance(ref, str) or not ref.startswith("#/definitions/"):
-            return None
-        body = self.definitions.get(ref[len("#/definitions/"):])
-        if not isinstance(body, dict) or body.get("type") != "number":
-            return None
-        unit = body.get("unit")
-        if not isinstance(unit, str) or not unit:
-            return None
-        scale: Decimal | None = None
-        mult = body.get("multiple")
-        if mult is not None:
-            try:
-                scale = Decimal(str(mult))
-            except InvalidOperation:
-                scale = None
-        signed = str(body.get("format", "")).startswith("int")
-        return unit, scale, signed
+        for body in self._resolve(prop.data or {}):
+            if body.get("type") != "number":
+                continue
+            unit = body.get("unit")
+            if not isinstance(unit, str) or not unit:
+                continue
+            scale: Decimal | None = None
+            mult = body.get("multiple")
+            if mult is not None:
+                try:
+                    scale = Decimal(str(mult))
+                except InvalidOperation:
+                    scale = None
+            fmt = str(body.get("format", ""))
+            mn = body.get("minimum")
+            signed = fmt.startswith("int") or (isinstance(mn, int) and mn < 0)
+            return unit, scale, signed
+        return None
 
 
 _instance: Mra | None | bool = False  # False = not yet tried

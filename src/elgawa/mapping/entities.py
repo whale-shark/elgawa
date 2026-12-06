@@ -328,34 +328,81 @@ def _curate_numeric(mra: Mra, eoj: Eoj, epc: int, name: str, spec: EntitySpec) -
     unit = _REF_UNIT_MAP.get(raw_unit)
     if unit is None:
         return  # HA-known units only; anything else stays raw
-    if scale is None and not signed:
-        return  # e.g. plain integer W stays a bare number as before
     spec.unit = unit
     if scale is not None:
         spec.scale = scale
     spec.signed = signed
+    if hasattr(mra, "number_table"):
+        nt = mra.number_table(eoj, epc)
+        if nt and nt["max"] >= nt["min"]:
+            spec.num_min = nt["min"]
+            spec.num_max = nt["max"]
     _apply_unit_classes(unit, name, spec)
-    if unit in ("kWh", "MWh", "Wh", "m³"):
-        spec.state_class = "total"
-    elif unit == "W":
-        spec.state_class = "measurement"
+    spec.state_class = _state_class_for(unit, name, spec)
 
 
-_REF_UNIT_MAP = {"kWh": "kWh", "MWh": "MWh", "Wh": "Wh", "m3": "m³", "L": "L",
-                 "W": "W"}
+_REF_UNIT_MAP = {
+    "kWh": "kWh",
+    "MWh": "MWh",
+    "Wh": "Wh",
+    "m3": "m³",
+    "L": "L",
+    "W": "W",
+    "kW": "kW",
+    "%": "%",
+    "Celsius": "°C",
+    "V": "V",
+    "A": "A",
+    "mA": "mA",
+}
+
+
+def _is_cumulative(unit: str, name: str, spec: EntitySpec) -> bool:
+    if spec.coefficient_from is not None:
+        return True
+    if "積算" in name:
+        return True
+    if unit in ("kWh", "MWh", "m³"):
+        return True
+    return False
+
+
+def _state_class_for(unit: str, name: str, spec: EntitySpec) -> str | None:
+    if unit in ("kWh", "MWh", "Wh", "m³", "L"):
+        return "total" if _is_cumulative(unit, name, spec) else "measurement"
+    if unit in ("W", "kW", "%", "°C", "V", "A", "mA"):
+        return "measurement"
+    return None
 
 
 def _apply_unit_classes(unit: str, name: str, spec: EntitySpec) -> None:
-    """device_class from unit + EPC name (m³ disambiguated water/gas)."""
+    """device_class from official MRA unit + EPC name (disambiguated for
+    storage vs cumulative energy/volume, water/gas, and humidity)."""
     spec.unit = unit
     if unit in ("kWh", "MWh", "Wh"):
-        spec.device_class = "energy"
-    elif unit == "m³" and "水" in name:
-        spec.device_class = "water"
-    elif unit == "m³" and "ガス" in name:
-        spec.device_class = "gas"
-    elif unit == "W":
+        spec.device_class = "energy" if _is_cumulative(unit, name, spec) else "energy_storage"
+    elif unit == "m³":
+        if "水" in name:
+            spec.device_class = "water"
+        elif "ガス" in name:
+            spec.device_class = "gas"
+    elif unit == "L":
+        if _is_cumulative(unit, name, spec):
+            if "水" in name:
+                spec.device_class = "water"
+        else:
+            spec.device_class = "volume_storage"
+    elif unit in ("W", "kW"):
         spec.device_class = "power"
+    elif unit == "°C":
+        spec.device_class = "temperature"
+    elif unit == "%":
+        if "湿度" in name:
+            spec.device_class = "humidity"
+    elif unit == "V":
+        spec.device_class = "voltage"
+    elif unit in ("A", "mA"):
+        spec.device_class = "current"
 
 
 def fmt_scaled(q: Decimal) -> str:
@@ -402,9 +449,14 @@ def scaled_sensor_value(
             return None
         q = Decimal(int.from_bytes(edt, "big")) * Decimal(str(nv))
         return fmt_scaled(q)
-    if spec.scale is None and not spec.signed:
+    if spec.unit is None and spec.scale is None and not spec.signed:
+        return None
+    if len(edt) > 4:
         return None
     raw = int.from_bytes(edt, "big", signed=spec.signed)
+    if spec.num_min is not None and spec.num_max is not None:
+        if not spec.num_min <= raw <= spec.num_max:
+            return None
     if spec.scale is None:
         return str(raw)
     q = Decimal(raw) * spec.scale

@@ -2140,6 +2140,101 @@ class FixedScaleCurationTests(unittest.TestCase):
         self.assertFalse(spec.signed)
 
 
+class RealMraNumericSensorTests(unittest.TestCase):
+    """Real official MRA dataset verification: unit/device_class/state_class
+    for unscaled measurement sensors (L/Wh/W/%/°C/V/A) and oneOf sentinel
+    handling (e.g. 0x7E unmeasurable -> None / HA 'None' reset-to-unknown)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from elgawa.spec import mra as mra_mod
+        cls.mra = mra_mod.load()
+        if cls.mra is None:
+            raise unittest.SkipTest("official MRA dataset not installed")
+        cls.policy = WritePolicy(default="deny")
+
+    def _one(self, eoj: Eoj, epc: int):
+        return entities_for_device("192.0.2.20", eoj, [epc],
+                                   self.policy, self.mra)[0]
+
+    def test_unscaled_storage_power_percent_units(self) -> None:
+        # Hybrid water heater 0x02A6 0xE1 remaining hot water (L)
+        hw = Eoj(0x02, 0xA6, 0x01)
+        sp_l = self._one(hw, 0xE1)
+        self.assertEqual((sp_l.unit, sp_l.device_class, sp_l.state_class),
+                         ("L", "volume_storage", "measurement"))
+        self.assertEqual(scaled_sensor_value(self.mra, hw, sp_l, (55).to_bytes(2, "big"), {}), "55")
+        self.assertIsNone(scaled_sensor_value(self.mra, hw, sp_l, b"\xff\xff", {}))
+
+        # Storage battery 0x027D 0xE2 remaining capacity (Wh -> energy_storage/measurement)
+        bat = Eoj(0x02, 0x7D, 0x01)
+        sp_wh = self._one(bat, 0xE2)
+        self.assertEqual((sp_wh.unit, sp_wh.device_class, sp_wh.state_class),
+                         ("Wh", "energy_storage", "measurement"))
+        self.assertEqual(scaled_sensor_value(self.mra, bat, sp_wh, (2200).to_bytes(4, "big"), {}), "2200")
+        # Cumulative battery energy keeps energy + total
+        sp_kwh = self._one(bat, 0xD6)
+        self.assertEqual((sp_kwh.unit, sp_kwh.device_class, sp_kwh.state_class),
+                         ("kWh", "energy", "total"))
+
+        # Battery health 0x027D 0xE5 (% -> measurement, no fabricated device_class)
+        sp_pct = self._one(bat, 0xE5)
+        self.assertEqual((sp_pct.unit, sp_pct.device_class, sp_pct.state_class),
+                         ("%", None, "measurement"))
+        self.assertEqual(scaled_sensor_value(self.mra, bat, sp_pct, bytes([89]), {}), "89")
+
+        # PV instantaneous power 0x0279 0xE0 (unsigned W -> power/measurement)
+        pv = Eoj(0x02, 0x79, 0x01)
+        sp_w = self._one(pv, 0xE0)
+        self.assertEqual((sp_w.unit, sp_w.device_class, sp_w.state_class),
+                         ("W", "power", "measurement"))
+        self.assertEqual(scaled_sensor_value(self.mra, pv, sp_w, (1250).to_bytes(2, "big"), {}), "1250")
+
+        # EV charger instantaneous current/voltage 0x027E 0xD4 (0.1 A) / 0xD5 (V)
+        ev = Eoj(0x02, 0x7E, 0x01)
+        sp_a = self._one(ev, 0xD4)
+        self.assertEqual((sp_a.unit, sp_a.device_class, sp_a.state_class),
+                         ("A", "current", "measurement"))
+        self.assertEqual(scaled_sensor_value(self.mra, ev, sp_a, (-15).to_bytes(2, "big", signed=True), {}), "-1.5")
+        sp_v = self._one(ev, 0xD5)
+        self.assertEqual((sp_v.unit, sp_v.device_class, sp_v.state_class),
+                         ("V", "voltage", "measurement"))
+
+    def test_oneof_temperature_and_humidity_sentinels_reset_to_none(self) -> None:
+        ac = Eoj(0x01, 0x30, 0x01)
+        sp_t = self._one(ac, 0xBE)  # outdoor temperature: int8 [-127..125] + 0x7E unmeasurable
+        self.assertEqual((sp_t.unit, sp_t.device_class, sp_t.state_class),
+                         ("°C", "temperature", "measurement"))
+        self.assertTrue(sp_t.signed)
+        self.assertEqual(scaled_sensor_value(self.mra, ac, sp_t, bytes([13]), {}), "13")
+        self.assertEqual(scaled_sensor_value(self.mra, ac, sp_t, (-3).to_bytes(1, "big", signed=True), {}), "-3")
+        self.assertIsNone(scaled_sensor_value(self.mra, ac, sp_t, b"\x7e", {}))
+
+        sp_h = self._one(ac, 0xBA)  # indoor humidity: uint8 [0..100] + 0xFF unmeasurable
+        self.assertEqual((sp_h.unit, sp_h.device_class, sp_h.state_class),
+                         ("%", "humidity", "measurement"))
+        self.assertEqual(scaled_sensor_value(self.mra, ac, sp_h, bytes([55]), {}), "55")
+        self.assertIsNone(scaled_sensor_value(self.mra, ac, sp_h, b"\xff", {}))
+
+        # Bridge _state_payload publishes literal "None" (HA reset-to-unknown)
+        # for out-of-range / unmeasurable sentinels on numeric sensors, never
+        # a non-numeric string like "計測不能".
+        cfg = Config(
+            mqtt=MqttConfig(host="127.0.0.1"),
+            storage=StorageConfig(db_path=":memory:"),
+        )
+        app = BridgeApp(cfg)
+        app.mra = self.mra
+        d = {"eoj": ac, "values": {0xBE: b"\x7e", 0xBA: b"\xff"}}
+        try:
+            self.assertEqual(app._state_payload(d, sp_t), "None")
+            self.assertEqual(app._state_payload(d, sp_h), "None")
+            d["values"][0xBE] = (-2).to_bytes(1, "big", signed=True)
+            self.assertEqual(app._state_payload(d, sp_t), "-2")
+        finally:
+            app.registry.close()
+
+
 class ClimateCardTests(unittest.IsolatedAsyncioTestCase):
     """HA climate CARD over an AC whose member EPC entities are
     actionable. Composite is DERIVED from those entity kinds, state is

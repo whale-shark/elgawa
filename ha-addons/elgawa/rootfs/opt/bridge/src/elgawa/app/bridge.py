@@ -897,6 +897,12 @@ class BridgeApp:
             return "0x" + edt.hex()
         val = scaled_sensor_value(self.mra, d["eoj"], spec, edt, d["values"])
         if val is None:
+            if spec.unit is not None and spec.coefficient_from is None:
+                # Numeric sensor with out-of-range / unmeasurable sentinel
+                # (e.g. 0x7E "計測不能", 0xFFFF overflow): publish HA's literal
+                # "None" so HA resets to unknown instead of raising a
+                # non-numeric ValueError and clears any stale retained label.
+                return "None"
             val = render_value(self.mra, d["eoj"], spec.epc, edt)
         return val
 
