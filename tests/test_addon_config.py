@@ -219,14 +219,17 @@ swing_horizontal_modes = [
         with open(manifest, encoding="utf-8") as fh:
             text = fh.read()
         self.assertIn('slug: "elgawa"', text)
-        dockerfile = os.path.join(ROOT, "ha-addons", "elgawa", "Dockerfile")
+        # Single-source layout: no duplicated source mirror under ha-addons/
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "ha-addons", "elgawa", "rootfs")))
+        dockerfile = os.path.join(ROOT, "Dockerfile")
         with open(dockerfile, encoding="utf-8") as fh:
             df_text = fh.read()
+        self.assertIn("COPY src/elgawa /opt/bridge/src/elgawa", df_text)
         # Third-party reference datasets are fetched at startup, never baked
         # into the container image.
         self.assertNotIn("fetch_mra.py", df_text)
         self.assertNotIn("fetch_mfr.py", df_text)
-        ep = os.path.join(ROOT, "ha-addons", "elgawa", "rootfs", "entrypoint.sh")
+        ep = os.path.join(ROOT, "deploy", "entrypoint.sh")
         with open(ep, encoding="utf-8") as fh:
             ep_text = fh.read()
         self.assertIn("ELGAWA_MFR_XLSX=/data/mfr/list_code.xlsx", ep_text)
@@ -234,6 +237,20 @@ swing_horizontal_modes = [
         self.assertIn("ELGAWA_CONFIG", ep_text)
         from elgawa.spec.mfr import DEFAULT_XLSX
         self.assertTrue(DEFAULT_XLSX.is_absolute())
+
+    def test_version_declarations_match(self) -> None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "version_check", os.path.join(ROOT, "tools", "version_check.py")
+        )
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        versions = mod.read_versions()
+        self.assertEqual(len(set(versions.values())), 1, f"mismatch: {versions}")
+        ver = next(iter(versions.values()))
+        self.assertEqual(mod.main([]), 0)
+        self.assertEqual(mod.main(["--tag", f"v{ver}"]), 0)
+        self.assertEqual(mod.main(["--tag", "v0.0.0"]), 1)
 
     def test_addon_config_standalone_config_in(self) -> None:
         src = os.path.join(ROOT, "var", "tmp_standalone_in.toml")

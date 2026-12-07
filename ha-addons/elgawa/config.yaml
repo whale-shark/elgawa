@@ -1,6 +1,9 @@
 name: "elgawa — ECHONET Lite 縁側"
-version: "0.5.0"
+version: "1.0.0"
 slug: "elgawa"
+# Pre-built multi-arch container image (published via GitHub Actions to Docker Hub).
+# Set to "<dockerhub_user>/elgawa" when distributing this add-on via Docker Hub.
+# image: "<dockerhub_user>/elgawa"
 description: "ECHONET Lite (profile 2) 家電を Home Assistant へ直結。内蔵 MQTT クライアント + Discovery、公式 MRA データセットは起動時に自動取得（外部依存ゼロ）。"
 arch:
   - amd64

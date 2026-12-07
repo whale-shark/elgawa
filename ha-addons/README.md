@@ -2,15 +2,15 @@
 
 Home Assistant の **設定 → デバイスとサービス → アドオン → アドオンストア → 右上メニュー → リポジトリ** からこのリポジトリ URL を追加すると、ストアに **「elgawa — ECHONET Lite 縁側」** アドオンが表示されます。
 
-## リポジトリ構成とミラー同期
+## コンテナイメージとバージョン管理
 
-アドオンリポジトリは **Git リポジトリとして到達可能**（GitHub / GitLab / 任意の Git サーバー）である必要があります。本プロジェクトではブリッジ本体ソースと同一リポジトリ内にアドオンフォルダ（`elgawa/`）を配置しています。ソースを変更した際はコミット前に以下を実行してください。
+コンテナイメージはリポジトリルートの `Dockerfile` から `src/elgawa/` を直接ビルドして Docker Hub へマルチアーキテクチャ（`linux/amd64`, `linux/arm64`）公開する単一ソース構成です（`ha-addons/elgawa/` 配下にソースの重複コピーは置きません）。
+
+HAOS アドオンとしてビルド済みイメージを配布する場合は、`ha-addons/elgawa/config.yaml` の `image` フィールドに公開先イメージ名（例: `<dockerhub_user>/elgawa`）を設定してください。バージョン番号の整合は以下で検査できます。
 
 ```bash
-python tools/addon_sync.py
+python tools/version_check.py
 ```
-
-これにより `src/elgawa` が `elgawa/rootfs/opt/bridge/src/elgawa/` へミラーされます（外部 `pip` 依存ゼロ）。`python tools/addon_sync.py --check` を使うと、ファイルを書き換えずにミラーが最新かどうかを検査できます。
 
 ## 公式参照データ（MRA・メーカーコード表）の扱い
 

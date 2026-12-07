@@ -20,8 +20,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Check container mirror sync
-        run: python tools/addon_sync.py --check
+      - name: Check version consistency
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            python tools/version_check.py --tag "${GITHUB_REF_NAME}"
+          else
+            python tools/version_check.py
+          fi
 
       - name: Fetch official reference datasets for tests
         run: |
@@ -66,8 +71,10 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ secrets.DOCKERHUB_USERNAME }}/elgawa
+          flavor: |
+            latest=auto
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=edge,enable={{is_default_branch}}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha,prefix=sha-
@@ -75,7 +82,8 @@ jobs:
       - name: Build and push multi-arch image
         uses: docker/build-push-action@v6
         with:
-          context: ./ha-addons/elgawa
+          context: .
+          file: ./Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

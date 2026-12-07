@@ -16,7 +16,9 @@ services:
   # bridge:
   #   build:
   #     context: ..
-  #     dockerfile: deploy/Dockerfile
+  #     dockerfile: Dockerfile
   #   network_mode: host          # ECHONET Lite v2 UDP/3610 + 224.0.23.0
   #   restart: unless-stopped
-  #   volumes: ["../data:/data"]
+  #   volumes:
+  #     - ../config/config.toml:/config/config.toml:ro
+  #     - ../data:/data

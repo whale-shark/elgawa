@@ -26,7 +26,7 @@
 - Web コンソールのログ配信（`RingSink`）利用時も標準エラー出力が消えないよう、`ensure_console_logging()` で `StreamHandler` を先に保証する構造を維持すること。
 - **開発完了の必須条件**:
   1. `PYTHONPATH=src python -m unittest discover -s tests` が全件 PASS すること。
-  2. `python tools/addon_sync.py --check` が差分なし（exit 0）であること。
+  2. `python tools/version_check.py` が整合 OK（exit 0）であること。
 
 ## 4. LAN 実機検証時の原則（厳守事項）
 
@@ -52,9 +52,9 @@ python tools/fetch_mra.py     # data/mra/（単体テストの実行に必要）
 python tools/fetch_mfr.py     # data/mfr/（メーカー名自動解決用。未取得時はフォールバック）
 # 3) ローカル設定を作成（コミット禁止・秘密情報をチャットに出さない）:
 cp config/config.example.toml config/config.toml
-# 4) テストとアドオンミラー整合の確認:
+# 4) テストとバージョン整合の確認:
 PYTHONPATH=src python -m unittest discover -s tests
-python tools/addon_sync.py --check
+python tools/version_check.py
 ```
 
 Windows PowerShell で実行する場合は `$env:PYTHONPATH="src"; $env:PYTHONIOENCODING="utf-8"; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8` を設定し、CLI のカンマ区切り引数（`--epc "0x80,0x90"` 等）は必ず引用符で囲むこと。
@@ -65,18 +65,18 @@ Windows PowerShell で実行する場合は `$env:PYTHONPATH="src"; $env:PYTHONI
 | 用途 | コマンド |
 |---|---|
 | 単体テスト全件 | `PYTHONPATH=src python -m unittest discover -s tests` |
-| アドオンミラー同期 | `python tools/addon_sync.py`（`src/` や取得ツール変更時はコミット前に必須。`--check` で検査） |
+| バージョン整合検査 | `python tools/version_check.py`（`pyproject.toml` / `src/elgawa/__init__.py` / `ha-addons/elgawa/config.yaml` の一致検証。`--tag vX.Y.Z` でタグ照合） |
 | ブリッジ起動 | `PYTHONPATH=src python -u -m elgawa serve --config config/config.toml`（二重稼働確認後） |
 | 登録機器一覧（ローカル DB） | `python tools/devices.py --config config/config.toml` |
 | 単発 EPC probe（GET のみ） | `python tools/epc_probe.py …` |
 | no-op SET 経路確認 | `python tools/noop_check.py …`（既定は送信しない dry-run） |
 | ベンダー EPC バイト挙動分類 | `python tools/vendor_block.py --ip <ip> [--epc f2 …] [--days 1]`（HA 履歴 GET のみ） |
 | HA 整合検証（汎用） | `python tools/ha_check.py` |
-| アドオン Docker ビルド検証 | `docker build ha-addons/elgawa` |
+| Docker ビルド検証 | `docker build .` |
 
 ## 7. リポジトリの決まりごと（公開境界・プライバシー保護）
 
-- **機能変更時は関連箇所を一式で更新する**: 実装・単体テスト・`tools/addon_sync.py` ミラー・該当ドキュメント（`docs/architecture.md` / `README.md` / `config/config.example.toml`）。編集後の Markdown は見出し飛びや破損がないか読み直すこと。
+- **機能変更時は関連箇所を一式で更新する**: 実装・単体テスト・該当ドキュメント（`docs/architecture.md` / `README.md` / `config/config.example.toml`）。編集後の Markdown は見出し飛びや破損がないか読み直すこと。
 - **Git 管理外ファイル**: `data/`（第三者著作物）・`var/`（実行時 DB／ログ）・`captures/`・`config/config.toml`・`.env` は `.gitignore` 対象であり、絶対にコミットしない。アドオンのコンテナイメージにも `data/` は同梱しない（起動時に未配置であれば自動取得する設計）。
 - **個人情報・家庭環境・現環境情報の記載禁止（最重要）**:
   - コード・テスト・設定例・ドキュメント・コミットメッセージのすべてにおいて、**個人名、自宅 LAN の実 IP（末尾オクテット含む）、MAC アドレス／識別番号（`0x83` 固有部）、メーカー名・型番・部屋名・導入機器構成、稼働ホスト環境（使用中の他ツールとの併走状況、OS／ホスト構成、家庭固有の積算値等）を一切記載しない**。

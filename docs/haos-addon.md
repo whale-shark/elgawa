@@ -10,17 +10,15 @@
 - MQTT ブローカー: Mosquitto アドオン（既定）。外部ブローカーを使う場合は `config_toml` の `[mqtt] host` にその IP アドレスまたはホスト名を指定します（空欄の場合のみサービスエイリアス `core-mosquitto:1883` が自動設定されます）。
 - ECHONET Lite 機器と Home Assistant ホストが同一 L2 サブネット上にあること。
 
-## 1. リポジトリのホスティング
+## 1. リポジトリのホスティングとコンテナイメージ
 
-アドオンリポジトリは **Git リポジトリとして到達可能な URL**（GitHub / GitLab / 任意の Git サーバー）である必要があります。本リポジトリ全体をそのまま登録するか、`ha-addons/` 配下を別リポジトリとして公開します。
+アドオンリポジトリは **Git リポジトリとして到達可能な URL**（GitHub / GitLab / 任意の Git サーバー）である必要があります。コンテナイメージはリポジトリルートの `Dockerfile` から `src/elgawa/` を直接ビルドし、GitHub Actions（`.github/workflows/docker.yml`）経由でマルチアーキテクチャイメージとして公開します（`ha-addons/elgawa/` 配下にソースの重複コピーは置きません）。
 
-ソースコードを更新した場合は、**コミット・push 前に必ず**以下を実行してください。
+HAOS アドオンストアからビルド済みイメージを利用する場合は、`ha-addons/elgawa/config.yaml` の `image` フィールドに公開先イメージ名（例: `<dockerhub_user>/elgawa`）を設定します。また、リリース前に以下でバージョン番号の整合（`pyproject.toml` / `src/elgawa/__init__.py` / `ha-addons/elgawa/config.yaml`）を確認してください。
 
 ```bash
-python tools/addon_sync.py
+python tools/version_check.py
 ```
-
-これによりブリッジ本体ソースが `ha-addons/elgawa/rootfs/opt/bridge/src/elgawa/` へミラーされます（`--check` オプションで差分検査のみ実行、不一致時は exit 1）。
 
 なお、`data/`（© KAIT / ECHONET コンソーシアムの参照データ）は `.gitignore` により Git リポジトリにもコンテナイメージにも含めない設計です。**ブリッジ起動時にローカル未配置であれば、公式配布元から MRA データセットとメーカーコード表を `/data/` 配下へ自動取得**します（オフライン環境での起動時も警告のみで継続します）。
 

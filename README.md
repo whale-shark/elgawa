@@ -112,7 +112,7 @@ PYTHONPATH=src python -m elgawa audit --config config/config.toml
 ## HAOS アドオン / Docker での運用
 
 - **Home Assistant OS（HAOS）アドオン**: `ha-addons/elgawa/` をアドオンリポジトリとして利用できます。起動時の MRA・メーカー表自動取得、`host_network: true`、Mosquitto サービス連携（`services: [mqtt:need]`）、`/data` 永続化に対応しています。導入・移行手順は [docs/haos-addon.md](docs/haos-addon.md) および [ha-addons/README.md](ha-addons/README.md) を参照してください。
-- **Docker / Docker Compose**: ECHONET Lite のマルチキャスト（`224.0.23.0`）と UDP `:3610` を家電と同一 L2 で送受信するため、Linux ホスト上で `network_mode: host` を指定し、`config.toml` を `/config/config.toml:ro`、永続データディレクトリを `/data` にマウントして起動します（SQLite・MRA・メーカー表は自動的に `/data` へ永続化されます）。GitHub Actions（`.github/workflows/docker.yml`）に `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` シークレットを設定すると、`main` プッシュまたは `v*` タグ時にマルチアーキテクチャ（`linux/amd64`, `linux/arm64`）イメージが自動ビルド＆プッシュされます。
+- **Docker / Docker Compose**: ルートの `Dockerfile` から `src/elgawa/` を直接ビルドします（重複ソースなし）。ECHONET Lite のマルチキャスト（`224.0.23.0`）と UDP `:3610` を家電と同一 L2 で送受信するため、Linux ホスト上で `network_mode: host` を指定し、`config.toml` を `/config/config.toml:ro`、永続データディレクトリを `/data` にマウントして起動します（SQLite・MRA・メーカー表は自動的に `/data` へ永続化されます）。GitHub Actions（`.github/workflows/docker.yml`）に `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` シークレットを設定すると、`main` プッシュ時は `edge`、`vX.Y.Z` タグ時は `X.Y.Z` / `X.Y` / `latest` のマルチアーキテクチャ（`linux/amd64`, `linux/arm64`）イメージが自動公開されます。
 
 ---
 
@@ -137,7 +137,7 @@ PYTHONPATH=src python -m unittest discover -s tests
 | `tools/vendor_block.py` | Home Assistant 履歴 API を用いたベンダー EPC バイト列の挙動分類（読み取り専用） |
 | `tools/vendor_watch.py` | Home Assistant 上の `0xF0–0xFE` エンティティの変化回数集計（読み取り専用） |
 | `tools/ha_check.py` | Home Assistant 側の登録状態とローカルレジストリの整合検証（読み取り専用） |
-| `tools/addon_sync.py` | `src/` 等から `ha-addons/elgawa/rootfs/opt/bridge/` へのアドオンミラー同期（`--check` で差分検査） |
+| `tools/version_check.py` | `pyproject.toml`・`src/elgawa/__init__.py`・`ha-addons/elgawa/config.yaml` のバージョン一致検査（`--tag` で Git タグ照合） |
 
 ---
 
@@ -148,9 +148,10 @@ PYTHONPATH=src python -m unittest discover -s tests
 
 ```text
 elgawa/
+├── Dockerfile                   # 共通コンテナイメージ定義（Docker / Compose / HAOS アドオン）
 ├── config/
 │   └── config.example.toml      # 設定ファイル雛形（config/config.toml にコピーして使用）
-├── deploy/                      # スタンドアロン Docker / Compose 参考構成
+├── deploy/                      # コンテナ起動スクリプト（entrypoint.sh）・Compose 参考構成
 ├── docs/
 │   ├── architecture.md          # アーキテクチャ・仕様書
 │   └── haos-addon.md            # HAOS アドオン導入・移行ガイド

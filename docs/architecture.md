@@ -356,10 +356,12 @@ ring = 800
 
 ## 12. デプロイ形態（Docker / HAOS アドオン）
 
-1. **Docker コンテナ**:
+1. **Docker コンテナ（ルート `Dockerfile` + `deploy/entrypoint.sh`）**:
+   - リポジトリルートの単一 `Dockerfile` から `src/elgawa/` を直接ビルドする（重複ミラーなし）。
    - ECHONET Lite のマルチキャスト（`224.0.23.0`）受信と送信元ポート `:3610` 通信のため、Linux ホスト上で `network_mode: host`（または家電と同一 L2 の `macvlan`）を使用する。
+   - `/config/config.toml`（または環境変数 `ELGAWA_CONFIG`）をマウントすると `addon-config --config-in` 経由で `/data` 永続化設定を自動適用して起動する。
 2. **Home Assistant OS（HAOS）アドオン（`ha-addons/elgawa/`）**:
-   - `config.yaml` で `host_network: true`, `services: ["mqtt:need"]`, `backup: cold` を宣言し、単一文字列オプション `config_toml` でサイト設定を受け取る。
+   - `config.yaml` で `host_network: true`, `services: ["mqtt:need"]`, `backup: cold` を宣言し、単一文字列オプション `config_toml` でサイト設定を受け取る（ビルド済みマルチアーキテクチャイメージを `image` で参照する構成）。
    - `addon-config` CLI が `/data/options.json` を検証・正規化して `/data/config.toml` を出力する（`storage.db_path = "/data/registry.sqlite3"` 強制、`mqtt.host` 未指定時のみ `core-mosquitto` 既定、`[mra]`・`[web]` 既定注入）。
    - コンテナイメージには第三者参照データを同梱せず、起動時に `/data/mra` および `/data/mfr/list_code.xlsx`（`ELGAWA_MFR_XLSX`）が未配置であれば自動取得して永続化する。以降は起動時の MRA 更新チェック（`auto_update = true`）で最新版を追従する。取得元 URL・抽出パターンは `[mra]`（`page_url` / `zip_url` / `href_pattern` / `mfr_url`）および環境変数（`ELGAWA_MRA_*` / `ELGAWA_MFR_URL`）で上書き可能。
 

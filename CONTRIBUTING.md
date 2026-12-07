@@ -27,14 +27,11 @@ PYTHONPATH=src python -m unittest discover -s tests
 
 ## プルリクエスト前の必須チェック
 
-`src/elgawa/` 配下を変更した場合は、HAOS アドオン用ミラーを同期したうえで、以下の 2 つがパスすることを確認してください。
+コミット・プルリクエスト前に、以下の 2 つがパスすることを確認してください。
 
 ```bash
-# HAOS アドオンミラー同期（src/elgawa/ を変更した場合）
-python tools/addon_sync.py
-
-# 1. ミラー整合チェック（exit 0）
-python tools/addon_sync.py --check
+# 1. バージョン整合チェック（exit 0）
+python tools/version_check.py
 
 # 2. 全件単体テスト PASS
 PYTHONPATH=src python -m unittest discover -s tests

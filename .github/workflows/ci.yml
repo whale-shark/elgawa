@@ -17,8 +17,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Check HAOS add-on mirror sync
-        run: python tools/addon_sync.py --check
+      - name: Check version consistency
+        run: python tools/version_check.py
 
       - name: Fetch official reference datasets for tests
         run: |

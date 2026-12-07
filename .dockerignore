@@ -1,0 +1,16 @@
+.git
+.github
+.env
+.gitignore
+__pycache__
+**/__pycache__
+*.pyc
+*.pyo
+*.sqlite3*
+captures/
+config/config.toml
+data/
+docs/
+ha-addons/
+tests/
+var/
