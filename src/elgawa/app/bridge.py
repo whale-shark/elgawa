@@ -479,11 +479,17 @@ class BridgeApp:
 
     # ------------------------------------------------------------------ mqtt
     def _command_subscriptions(self) -> list[tuple[str, int]]:
-        """MQTT command-topic filters subscribed on every broker connect."""
+        """MQTT command-topic filters subscribed on every broker connect.
+
+        Command fields are listed explicitly so state topics under climate/fan
+        (e.g. mode_state, current_temperature) never loop back into handlers."""
         return [
             (f"{self.base}/+/+/+/set", 1),
-            (f"{self.base}/+/+/climate/+", 1),      # climate card
-            (f"{self.base}/+/+/fan/+", 1),          # fan card
+            (f"{self.base}/+/+/climate/mode", 1),
+            (f"{self.base}/+/+/climate/temperature", 1),
+            (f"{self.base}/+/+/climate/fan_mode", 1),
+            (f"{self.base}/+/+/fan/percentage", 1),
+            (f"{self.base}/+/+/fan/preset_mode", 1),
             (f"{self.base}/+/+/refresh", 1),        # per-device refresh
             (f"{self.base}/cmd/refresh", 1),        # global refresh
             (f"{self.base}/cmd/rescan", 1),         # global rescan

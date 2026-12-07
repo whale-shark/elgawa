@@ -2994,10 +2994,26 @@ class CommandSubscriptionMatchTests(unittest.TestCase):
             topic_cmd("elgawa", "mra_update"),
         ]
         for topic in cmd_topics:
-            with self.subTest(topic=topic):
+            with self.subTest(cmd=topic):
                 self.assertTrue(
                     any(self._mqtt_matches(flt, topic) for flt in filters),
                     f"command topic {topic!r} does not match any filter in {filters}",
+                )
+
+        # State topics under climate/fan must NOT match command filters (avoid self-echo)
+        state_topics = [
+            topic_climate("elgawa", "192.0.2.20", ac, "mode_state"),
+            topic_climate("elgawa", "192.0.2.20", ac, "temperature_state"),
+            topic_climate("elgawa", "192.0.2.20", ac, "fan_mode_state"),
+            topic_climate("elgawa", "192.0.2.20", ac, "current_temperature"),
+            topic_fan("elgawa", "192.0.2.21", ap, "percentage_state"),
+            topic_fan("elgawa", "192.0.2.21", ap, "preset_mode_state"),
+        ]
+        for topic in state_topics:
+            with self.subTest(state=topic):
+                self.assertFalse(
+                    any(self._mqtt_matches(flt, topic) for flt in filters),
+                    f"state topic {topic!r} must not match command filters {filters}",
                 )
 
 
