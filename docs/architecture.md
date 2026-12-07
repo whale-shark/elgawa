@@ -230,6 +230,7 @@ ECHONET Lite にはブローカー型の購読機構がないため、MRA の `a
 - **家庭用エアコン（`0x0130` → `climate`）**:
   - `0x80`（電源 switch）・`0xB0`（運転モード select）・`0xB3`（設定温度 number）・`0xA0`（風量 select）がすべて操作可能な場合に生成する。
   - HVAC モードは MRA 公式ラベルと 1:1 対応（`自動`→`auto`, `冷房`→`cool`, `暖房`→`heat`, `除湿`→`dry`, `送風`→`fan_only`, 停止→`off`）。室温は `0xBB`（測定不可 `0x7E` は `None`）。監査ログの `source` は `"climate"`。
+  - 機種ごとの差分（温度上下限、利用可能モード、一部モードの `0xB0` バイトコード差、風量段数・名称、`0xA3`/`0xA5` などのスイング／風向制御）は `[devices."<ip>".climate]`（または `[devices."<ip>|<eoj>".climate]`）で宣言的にカスタマイズできる（`min_temp`, `max_temp`, `modes`, `mode_codes`, `fan_modes`, `swing_modes`, `swing_horizontal_modes`）。`swing_*` は単一 EPC（`edt` 省略記法は `0xA3`）および複数 EPC の複合書込（`epcs` + 状態判定用 `match`）に対応し、参照する全 EPC が機器の Set マップかつ `write_policy` で許可されている場合のみ露出する。すべての書込は通常の SetC ゲート（レート制限・read-back・監査）を通過する。
 - **空気清浄機（`0x0135` → `fan`）**:
   - `0x80`（電源 switch）と `0xA0`（風量 select）が操作可能な場合に生成する。
   - 連続する風量レベル（例: `レベル1`〜`レベル8`）は `percentage` スライダーに割り当て、自動運転ラベル（`換気風量自動状態` 等）は翻訳・改変せず `preset_mode` にそのまま割り当てる。監査ログの `source` は `"fan"`。
@@ -259,7 +260,7 @@ ECHONET Lite にはブローカー型の購読機構がないため、MRA の `a
 | 機器別稼働状態 | `{base}/{ip}/{eoj}/availability` | `online` / `offline`（retain）。`offline_after_s` 秒間無応答で `offline` |
 | EPC 状態 | `{base}/{ip}/{eoj}/{epc}/state` | retain。`vendor_fields` 派生センサーは `{base}/{ip}/{eoj}/{epc}/f<off>_<len>/state` |
 | EPC 書込コマンド | `{base}/{ip}/{eoj}/{epc}/set` | QoS 1 購読（retained メッセージは再接続誤作動防止のため無視） |
-| 複合カード制御 | `{base}/{ip}/{eoj}/climate/{mode\|temperature\|fan_mode}`、`{base}/{ip}/{eoj}/fan/{percentage\|preset_mode}` | QoS 1 購読。対応するメンバー EPC の書込経路へ変換 |
+| 複合カード制御 | `{base}/{ip}/{eoj}/climate/{mode\|temperature\|fan_mode\|swing_mode\|swing_horizontal_mode}`、`{base}/{ip}/{eoj}/fan/{percentage\|preset_mode}` | QoS 1 購読。対応するメンバー EPC の書込経路へ変換 |
 | 手動更新・再スキャン | `{base}/{ip}/{eoj}/refresh`、`{base}/cmd/refresh`、`{base}/cmd/rescan` | `PRESS` 受信でプローブではなく厳密読取／探索を実行（60 秒 fresh ガード・30 秒全体スロットル付き） |
 | MRA 更新確認 | `{base}/cmd/mra_update` | `CHECK` 受信で公式 MRA 配布ページを再検査・取得し、`elgawa-bridge-mra`（`update` ドメイン）の状態を更新 |
 | HA Discovery 設定 | `{discovery_prefix}/<domain>/{base_slug}/{uid}/config` | retain JSON（QoS 1）。削除時は空ペイロードを送信。`switch` 等で破棄原因となる非互換の `icon` キーは付与しない |

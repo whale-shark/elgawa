@@ -362,6 +362,90 @@ manufacturer = "示例工業株式会社"
                 with self.assertRaises(ConfigError):
                     load_config(q)
 
+    def test_devices_climate_override_parses_and_validates(self):
+        p = write_fixture(
+            "devclimate",
+            """
+[mqtt]
+host = "127.0.0.1"
+
+[devices."192.0.2.20".climate]
+min_temp = 16
+max_temp = 31
+modes = ["heat", "cool", "dry", "fan_only"]
+mode_codes = { fan_only = "0x40" }
+fan_modes = [
+  { label = "Auto", edt = "0x41" },
+  { label = "Low", edt = "0x31" },
+  { label = "High", edt = 0x35 },
+]
+swing_modes = [
+  { label = "Vertical", edt = "0x41" },
+  { label = "Off", edt = "0x31" },
+]
+swing_horizontal_modes = [
+  { label = "Swing", epcs = { "0xa3" = "0x42", "0xa5" = "0x6f" }, match = { "0xa3" = "0x42" } },
+  { label = "Center", epcs = { "0xa3" = "0x31", "0xa5" = "0x54" } },
+]
+""",
+            self,
+        )
+        cfg = load_config(p)
+        cl = cfg.discovery.device_overrides["192.0.2.20"]["climate"]
+        self.assertEqual(cl["min_temp"], 16)
+        self.assertEqual(cl["max_temp"], 31)
+        self.assertEqual(cl["modes"], ["heat", "cool", "dry", "fan_only"])
+        self.assertEqual(cl["mode_codes"], {"fan_only": 0x40})
+        self.assertEqual(
+            cl["fan_modes"],
+            [
+                {"label": "Auto", "edt": 0x41},
+                {"label": "Low", "edt": 0x31},
+                {"label": "High", "edt": 0x35},
+            ],
+        )
+        self.assertEqual(
+            cl["swing_modes"],
+            [
+                {"label": "Vertical", "epcs": {0xA3: 0x41}, "match": {0xA3: 0x41}},
+                {"label": "Off", "epcs": {0xA3: 0x31}, "match": {0xA3: 0x31}},
+            ],
+        )
+        self.assertEqual(
+            cl["swing_horizontal_modes"],
+            [
+                {"label": "Swing", "epcs": {0xA3: 0x42, 0xA5: 0x6F}, "match": {0xA3: 0x42}},
+                {"label": "Center", "epcs": {0xA3: 0x31, 0xA5: 0x54}, "match": {0xA3: 0x31, 0xA5: 0x54}},
+            ],
+        )
+
+        bad_cases = (
+            'climate = "bad"',
+            '[devices."192.0.2.20".climate]\nmin_temp = 30\nmax_temp = 20',
+            '[devices."192.0.2.20".climate]\nmin_temp = -1',
+            '[devices."192.0.2.20".climate]\nmax_temp = 51',
+            '[devices."192.0.2.20".climate]\nmin_temp = true',
+            '[devices."192.0.2.20".climate]\nmodes = []',
+            '[devices."192.0.2.20".climate]\nmodes = ["off"]',
+            '[devices."192.0.2.20".climate]\nmodes = ["cool", "cool"]',
+            '[devices."192.0.2.20".climate]\nmode_codes = { eco = "0x40" }',
+            '[devices."192.0.2.20".climate]\nmode_codes = { fan_only = "0x1ff" }',
+            '[devices."192.0.2.20".climate]\nfan_modes = []',
+            '[devices."192.0.2.20".climate]\nfan_modes = [{ label = "A", edt = "0x41" }, { label = "A", edt = "0x31" }]',
+            '[devices."192.0.2.20".climate]\nfan_modes = [{ label = "A", edt = "0x41" }, { label = "B", edt = "0x41" }]',
+            '[devices."192.0.2.20".climate]\nswing_modes = [{ label = "X" }]',
+            '[devices."192.0.2.20".climate]\nswing_modes = [{ label = "X", edt = "0x41", epcs = { "0xa3" = "0x41" } }]',
+            '[devices."192.0.2.20".climate]\nswing_horizontal_modes = [{ label = "X", epcs = { "0x7f" = "0x41" } }]',
+            '[devices."192.0.2.20".climate]\nswing_horizontal_modes = [{ label = "X", epcs = { "0xa3" = "0x41" }, match = {} }]',
+        )
+        for body in bad_cases:
+            with self.subTest(body):
+                prefix = ('[mqtt]\nhost = "127.0.0.1"\n[devices."192.0.2.20"]\n'
+                          if not body.startswith("[") else '[mqtt]\nhost = "127.0.0.1"\n')
+                q = write_fixture("devclimatebad", prefix + body + "\n", self)
+                with self.assertRaises(ConfigError):
+                    load_config(q)
+
     def test_poll_fast_by_ip_table_parses(self):
         path = write_fixture(
             "pfbi",

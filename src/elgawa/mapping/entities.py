@@ -108,25 +108,73 @@ class ClimateSpec:
     mode_epc: int
     ha_modes: list[str]                       # always starts with "off"
     ha_by_label: dict[bytes, str]             # 0xB0 EDT -> HA mode
-    label_by_ha: dict[str, str]               # HA mode -> official label
+    label_by_ha: dict[str, str]               # HA mode -> official/display label
     temp_epc: int
     temp_min: int
     temp_max: int
     fan_epc: int
-    fan_label_by_code: dict[bytes, str]       # 0xA0 EDT -> official label
+    fan_label_by_code: dict[bytes, str]       # 0xA0 EDT -> HA fan mode label
     cur_epc: int | None                       # 0xBB when readable sensor
     members: frozenset[int]                   # EPCs that trigger republish
+    # Extended fields (populated automatically from MRA defaults or
+    # [devices."<ip>".climate] / [devices."<ip>|<eoj>".climate] overrides):
+    mode_code_by_ha: dict[str, bytes] = field(default_factory=dict)
+    fan_modes: list[str] = field(default_factory=list)
+    fan_code_by_label: dict[str, bytes] = field(default_factory=dict)
+    swing_modes: list[str] = field(default_factory=list)
+    swing_epcs_by_label: dict[str, list[tuple[int, bytes]]] = field(default_factory=dict)
+    swing_matchers: list[tuple[str, list[tuple[int, bytes]]]] = field(default_factory=list)
+    hswing_modes: list[str] = field(default_factory=list)
+    hswing_epcs_by_label: dict[str, list[tuple[int, bytes]]] = field(default_factory=dict)
+    hswing_matchers: list[tuple[str, list[tuple[int, bytes]]]] = field(default_factory=list)
 
 
-def climate_spec(ip: str, eoj: Eoj, specs: list[EntitySpec]) -> ClimateSpec | None:
+def _build_swing_group(
+    entries: list[dict] | None,
+    by: dict[int, EntitySpec],
+) -> tuple[list[str], dict[str, list[tuple[int, bytes]]],
+           list[tuple[str, list[tuple[int, bytes]]]], set[int]]:
+    """Build swing/horizontal-swing mapping only when every referenced write
+    EPC is an actionable entity on this device (card never exceeds raw entity
+    write authority)."""
+    if not entries:
+        return [], {}, [], set()
+    modes: list[str] = []
+    epcs_by_label: dict[str, list[tuple[int, bytes]]] = {}
+    matchers: list[tuple[str, list[tuple[int, bytes]]]] = []
+    used_epcs: set[int] = set()
+    for item in entries:
+        for epc in item["epcs"]:
+            sp = by.get(epc)
+            if sp is None or not (
+                sp.kind in ("switch", "select", "number", "text")
+                or (sp.kind == "sensor" and sp.raw_write)
+            ):
+                return [], {}, [], set()
+        lbl = item["label"]
+        write_pairs = [(epc, bytes([edt])) for epc, edt in item["epcs"].items()]
+        match_pairs = [(epc, bytes([edt])) for epc, edt in item["match"].items()]
+        modes.append(lbl)
+        epcs_by_label[lbl] = write_pairs
+        matchers.append((lbl, match_pairs))
+        used_epcs.update(item["epcs"].keys())
+        used_epcs.update(item["match"].keys())
+    return modes, epcs_by_label, matchers, used_epcs
+
+
+def climate_spec(
+    ip: str,
+    eoj: Eoj,
+    specs: list[EntitySpec],
+    override: dict | None = None,
+) -> ClimateSpec | None:
     """Composite HA climate over AC class 0x0130 when the four core members
     already exist as actionable entity kinds (power switch 0x80, mode select
     0xB0, target temp number 0xB3, fan level select 0xA0 -- measured
     authority: some ACs via their own Set maps, a map-less one via the
-    class MRA
-    accessRule). Modes/fans are exactly the official MRA labels; anything
-    not label-mapped (e.g. a vendor-only mode) is simply absent from the
-    card. 0xBB (current temp) is optional."""
+    class MRA accessRule). Modes/fans default to the official MRA labels and
+    may be customized per device via ``[devices.<key>.climate]``. 0xBB
+    (current temp) is optional."""
     if (eoj.group, eoj.klass) != (0x01, 0x30):
         return None
     by = {s.epc: s for s in specs}
@@ -139,27 +187,87 @@ def climate_spec(ip: str, eoj: Eoj, specs: list[EntitySpec]) -> ClimateSpec | No
         return None
     ha_by_label: dict[bytes, str] = {}
     label_by_ha: dict[str, str] = {}
+    mode_code_by_ha: dict[str, bytes] = {}
     for code, lbl in mode.codes.items():
         ha = _HA_AC_MODE.get(lbl)
         if ha is not None:
             ha_by_label[code] = ha
             label_by_ha[ha] = lbl
-    if not label_by_ha:
+            mode_code_by_ha[ha] = code
+
+    ov = override or {}
+    # Operator 0xB0 byte overrides (e.g. mapping fan_only -> 0x40)
+    for ha_m, edt_int in (ov.get("mode_codes") or {}).items():
+        code = bytes([edt_int])
+        # drop any previous code bound to this HA mode
+        for old_c in [c for c, h in ha_by_label.items() if h == ha_m]:
+            del ha_by_label[old_c]
+        ha_by_label[code] = ha_m
+        mode_code_by_ha[ha_m] = code
+        label_by_ha[ha_m] = mode.codes.get(code, f"0x{edt_int:02x}")
+
+    if ov.get("modes"):
+        active = [m for m in ov["modes"] if m in mode_code_by_ha]
+        allowed_set = set(active)
+        ha_by_label = {c: h for c, h in ha_by_label.items() if h in allowed_set}
+        label_by_ha = {h: l for h, l in label_by_ha.items() if h in allowed_set}
+        mode_code_by_ha = {h: c for h, c in mode_code_by_ha.items() if h in allowed_set}
+    else:
+        active = [h for h in ("auto", "cool", "heat", "dry", "fan_only")
+                  if h in mode_code_by_ha]
+
+    if not active:
         return None
-    ha_modes = ["off"] + [h for h in ("auto", "cool", "heat", "dry",
-                                      "fan_only") if h in label_by_ha]
+    ha_modes = ["off"] + active
+
+    t_min = temp.num_min
+    t_max = temp.num_max
+    if "min_temp" in ov:
+        t_min = max(temp.num_min, ov["min_temp"])
+    if "max_temp" in ov:
+        t_max = min(temp.num_max, ov["max_temp"])
+    if t_min > t_max:
+        t_min, t_max = temp.num_min, temp.num_max
+
+    if ov.get("fan_modes"):
+        fan_modes = [x["label"] for x in ov["fan_modes"]]
+        fan_label_by_code = {bytes([x["edt"]]): x["label"] for x in ov["fan_modes"]}
+        fan_code_by_label = {x["label"]: bytes([x["edt"]]) for x in ov["fan_modes"]}
+    else:
+        fan_label_by_code = dict(fan.codes)
+        fan_modes = [fan_label_by_code[c] for c in sorted(fan_label_by_code)]
+        fan_code_by_label = {lbl: c for c, lbl in fan_label_by_code.items()}
+
+    swing_modes, swing_epcs_by_label, swing_matchers, swing_used = _build_swing_group(
+        ov.get("swing_modes"), by
+    )
+    hswing_modes, hswing_epcs_by_label, hswing_matchers, hswing_used = _build_swing_group(
+        ov.get("swing_horizontal_modes"), by
+    )
+
     cur = by.get(0xBB)
     cur_epc = 0xBB if cur is not None and cur.kind == "sensor" else None
+    members = ({0x80, 0xB0, 0xB3, 0xA0}
+               | ({0xBB} if cur_epc else set())
+               | swing_used | hswing_used)
     return ClimateSpec(
         uid=f"elgawa-{ip.replace('.', '_')}_{eoj.hex().lower()}_climate",
         power_epc=0x80, on_code=sw.on_code, off_code=sw.off_code,
         mode_epc=0xB0, ha_modes=ha_modes, ha_by_label=ha_by_label,
         label_by_ha=label_by_ha,
-        temp_epc=0xB3, temp_min=temp.num_min, temp_max=temp.num_max,
-        fan_epc=0xA0, fan_label_by_code=dict(fan.codes),
+        temp_epc=0xB3, temp_min=t_min, temp_max=t_max,
+        fan_epc=0xA0, fan_label_by_code=fan_label_by_code,
         cur_epc=cur_epc,
-        members=frozenset({0x80, 0xB0, 0xB3, 0xA0}
-                          | ({0xBB} if cur_epc else set())),
+        members=frozenset(members),
+        mode_code_by_ha=mode_code_by_ha,
+        fan_modes=fan_modes,
+        fan_code_by_label=fan_code_by_label,
+        swing_modes=swing_modes,
+        swing_epcs_by_label=swing_epcs_by_label,
+        swing_matchers=swing_matchers,
+        hswing_modes=hswing_modes,
+        hswing_epcs_by_label=hswing_epcs_by_label,
+        hswing_matchers=hswing_matchers,
     )
 
 

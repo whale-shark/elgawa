@@ -187,14 +187,27 @@ def climate_config(
         "temp_step": 1.0,
         "precision": 1.0,
         "temperature_unit": "C",
-        "fan_modes": [spec.fan_label_by_code[c]
-                      for c in sorted(spec.fan_label_by_code)],
+        "fan_modes": (list(spec.fan_modes) if getattr(spec, "fan_modes", None)
+                      else [spec.fan_label_by_code[c]
+                            for c in sorted(spec.fan_label_by_code)]),
         "fan_mode_command_topic": t("fan_mode"),
         "fan_mode_state_topic": t("fan_mode_state"),
         "qos": 1,
     }
     if spec.cur_epc is not None:
         payload["current_temperature_topic"] = t("current_temperature")
+    if getattr(spec, "swing_modes", None):
+        payload.update(
+            swing_modes=list(spec.swing_modes),
+            swing_mode_command_topic=t("swing_mode"),
+            swing_mode_state_topic=t("swing_mode_state"),
+        )
+    if getattr(spec, "hswing_modes", None):
+        payload.update(
+            swing_horizontal_modes=list(spec.hswing_modes),
+            swing_horizontal_mode_command_topic=t("swing_horizontal_mode"),
+            swing_horizontal_mode_state_topic=t("swing_horizontal_mode_state"),
+        )
     topic = f"{discovery_prefix}/climate/{slug(base)}/{spec.uid}/config"
     return topic, json.dumps(payload, ensure_ascii=False, sort_keys=True)
 

@@ -439,6 +439,154 @@ def _parse_vendor_fields(key: str, vfields: object) -> list[dict]:
     return out
 
 
+_CLIMATE_MODES = ("auto", "cool", "heat", "dry", "fan_only")
+
+
+def _parse_byte(raw: object, where: str) -> int:
+    if isinstance(raw, bool):
+        raise ConfigError(f"{where}: expected a 1-byte int or hex string, got {raw!r}")
+    try:
+        val = int(raw, 0) if isinstance(raw, str) else int(raw)
+    except (TypeError, ValueError):
+        raise ConfigError(
+            f"{where}: expected a 1-byte int or hex string like \"0x41\", got {raw!r}"
+        ) from None
+    if not 0 <= val <= 0xFF:
+        raise ConfigError(f"{where}: {raw!r} must be 0x00..0xFF")
+    return val
+
+
+def _parse_epc_byte_map(raw: object, where: str) -> dict[int, int]:
+    if not isinstance(raw, dict) or not raw:
+        raise ConfigError(f"{where}: expected a non-empty table of {{ epc = edt }}")
+    out: dict[int, int] = {}
+    for k, v in raw.items():
+        epc = _parse_byte(k, f"{where} key {k!r}")
+        if not 0x80 <= epc <= 0xFE:
+            raise ConfigError(f"{where}: EPC 0x{epc:02x} must be 0x80..0xFE")
+        edt = _parse_byte(v, f"{where}[{k!r}]")
+        out[epc] = edt
+    return out
+
+
+def _parse_swing_entries(raw: object, where: str) -> list[dict]:
+    if not isinstance(raw, list) or not raw:
+        raise ConfigError(f"{where}: expected a non-empty array of tables")
+    out: list[dict] = []
+    seen_labels: set[str] = set()
+    for i, item in enumerate(raw):
+        loc = f"{where}[{i}]"
+        if not isinstance(item, dict):
+            raise ConfigError(f"{loc}: expected a table with label and edt/epcs")
+        lbl = item.get("label")
+        if not isinstance(lbl, str) or not lbl.strip():
+            raise ConfigError(f"{loc}.label: expected a non-empty string, got {lbl!r}")
+        lbl = lbl.strip()
+        if lbl in seen_labels:
+            raise ConfigError(f"{loc}.label: duplicate label {lbl!r}")
+        seen_labels.add(lbl)
+        has_edt = "edt" in item and item["edt"] is not None
+        has_epcs = "epcs" in item and item["epcs"] is not None
+        if has_edt == has_epcs:
+            raise ConfigError(
+                f"{loc}: specify either edt (shorthand for EPC 0xA3) or epcs (not both)")
+        if has_edt:
+            epcs = {0xA3: _parse_byte(item["edt"], f"{loc}.edt")}
+        else:
+            epcs = _parse_epc_byte_map(item["epcs"], f"{loc}.epcs")
+        if "match" in item and item["match"] is not None:
+            match = _parse_epc_byte_map(item["match"], f"{loc}.match")
+        else:
+            match = dict(epcs)
+        out.append({"label": lbl, "epcs": epcs, "match": match})
+    return out
+
+
+def _parse_climate_override(key: str, raw: object) -> dict:
+    """Operator-declared per-device HA climate card overrides (all optional):
+    min_temp / max_temp, modes, mode_codes, fan_modes, swing_modes,
+    swing_horizontal_modes."""
+    where = f"[devices.{key}].climate"
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{where}: expected a table")
+    out: dict = {}
+    for tkey in ("min_temp", "max_temp"):
+        if tkey in raw and raw[tkey] is not None:
+            tv = raw[tkey]
+            if isinstance(tv, bool) or not isinstance(tv, int) or not 0 <= tv <= 50:
+                raise ConfigError(
+                    f"{where}.{tkey}: expected an int 0..50, got {tv!r}")
+            out[tkey] = tv
+    if "min_temp" in out and "max_temp" in out and out["min_temp"] > out["max_temp"]:
+        raise ConfigError(
+            f"{where}: min_temp ({out['min_temp']}) must be <= max_temp ({out['max_temp']})")
+
+    if "modes" in raw and raw["modes"] is not None:
+        ms = raw["modes"]
+        if not isinstance(ms, list) or not ms:
+            raise ConfigError(f"{where}.modes: expected a non-empty array of HA modes")
+        cleaned: list[str] = []
+        seen_modes: set[str] = set()
+        for m in ms:
+            if not isinstance(m, str) or m.strip() not in (*_CLIMATE_MODES, "off"):
+                raise ConfigError(
+                    f"{where}.modes: invalid mode {m!r} "
+                    f"(expected one of {(*_CLIMATE_MODES, 'off')})")
+            m_clean = m.strip()
+            if m_clean in seen_modes:
+                raise ConfigError(f"{where}.modes: duplicate mode {m_clean!r}")
+            seen_modes.add(m_clean)
+            if m_clean != "off":
+                cleaned.append(m_clean)
+        if not cleaned:
+            raise ConfigError(f"{where}.modes: must include at least one active mode")
+        out["modes"] = cleaned
+
+    if "mode_codes" in raw and raw["mode_codes"] is not None:
+        mc = raw["mode_codes"]
+        if not isinstance(mc, dict) or not mc:
+            raise ConfigError(f"{where}.mode_codes: expected a non-empty table")
+        parsed_mc: dict[str, int] = {}
+        for k, v in mc.items():
+            if not isinstance(k, str) or k.strip() not in _CLIMATE_MODES:
+                raise ConfigError(
+                    f"{where}.mode_codes: invalid mode key {k!r} "
+                    f"(expected one of {_CLIMATE_MODES})")
+            parsed_mc[k.strip()] = _parse_byte(v, f"{where}.mode_codes.{k}")
+        out["mode_codes"] = parsed_mc
+
+    if "fan_modes" in raw and raw["fan_modes"] is not None:
+        fm = raw["fan_modes"]
+        if not isinstance(fm, list) or not fm:
+            raise ConfigError(f"{where}.fan_modes: expected a non-empty array of tables")
+        parsed_fm: list[dict] = []
+        seen_lbl: set[str] = set()
+        seen_edt: set[int] = set()
+        for i, item in enumerate(fm):
+            loc = f"{where}.fan_modes[{i}]"
+            if not isinstance(item, dict):
+                raise ConfigError(f"{loc}: expected a table with label and edt")
+            lbl = item.get("label")
+            if not isinstance(lbl, str) or not lbl.strip():
+                raise ConfigError(f"{loc}.label: expected a non-empty string, got {lbl!r}")
+            lbl = lbl.strip()
+            if lbl in seen_lbl:
+                raise ConfigError(f"{loc}.label: duplicate label {lbl!r}")
+            seen_lbl.add(lbl)
+            edt = _parse_byte(item.get("edt"), f"{loc}.edt")
+            if edt in seen_edt:
+                raise ConfigError(f"{loc}.edt: duplicate EDT 0x{edt:02x}")
+            seen_edt.add(edt)
+            parsed_fm.append({"label": lbl, "edt": edt})
+        out["fan_modes"] = parsed_fm
+
+    for skey in ("swing_modes", "swing_horizontal_modes"):
+        if skey in raw and raw[skey] is not None:
+            out[skey] = _parse_swing_entries(raw[skey], f"{where}.{skey}")
+
+    return out
+
+
 def _parse_seed_ips(v: object) -> tuple[str, ...]:
     if not isinstance(v, list):
         raise ConfigError(
@@ -690,6 +838,11 @@ def load_config(path: str | None) -> Config:
                     "be declared under an ip|eoj key (e.g. "
                     '"192.0.2.2|013501") so the parent EOJ is unambiguous')
             ov["vendor_fields"] = _parse_vendor_fields(key, vfields)
+        clim = blk.get("climate")
+        if clim is not None:
+            parsed_clim = _parse_climate_override(key, clim)
+            if parsed_clim:
+                ov["climate"] = parsed_clim
         if ov:
             d.device_overrides[key] = ov
 

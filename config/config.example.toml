@@ -71,6 +71,29 @@ offline_after_s = 900
 # model = "XYZ-100"
 # name = "示例エアコン"        # group_by_node = true のときのノード名
 # room = "Room A"            # Web コンソールの部屋グループ名（IP 指定で配下 EOJ 共通、ip|EOJ で個別上書き可）
+#
+# 家庭用エアコン (0x0130) の HA climate カード個別カスタマイズ (docs/architecture.md §7.2)。
+# 未指定の項目は公式 MRA の既定値（温度 0..50、MRA 公式ラベル）をそのまま使う。
+# swing_modes / swing_horizontal_modes で参照する EPC は機器の Set マップかつ
+# write_policy で許可されている場合のみ HA カードに露出する。
+# [devices."192.0.2.50".climate]
+# min_temp = 16
+# max_temp = 31
+# modes = ["heat", "cool", "dry", "fan_only"]
+# mode_codes = { fan_only = "0x40" }
+# fan_modes = [
+#   { label = "自動", edt = "0x41" },
+#   { label = "弱", edt = "0x31" },
+#   { label = "強", edt = "0x35" },
+# ]
+# swing_modes = [
+#   { label = "上下スイング", edt = "0x41" },
+#   { label = "OFF", edt = "0x31" },
+# ]
+# swing_horizontal_modes = [
+#   { label = "スイング", epcs = { "0xa3" = "0x42", "0xa5" = "0x6f" }, match = { "0xa3" = "0x42" } },
+#   { label = "正面", epcs = { "0xa3" = "0x31", "0xa5" = "0x54" } },
+# ]
 
 # ベンダー独自 EPC のブロックを「運用者宣言」で分解して表示 (docs/architecture.md §7.3)。
 # 意味はブリッジは推測しない——offset/length のバイト範囲と name はすべて

@@ -2537,6 +2537,155 @@ class ClimateCardTests(unittest.IsolatedAsyncioTestCase):
                             and a["source"] == "climate"
                             and a["epc"] == 0xB3 for a in self._audits()))
 
+    async def test_climate_override_modes_temp_fan_and_swings_end_to_end(self) -> None:
+        enums = dict(self.ENUMS)
+        enums[0xA0] = [
+            (b"\x41", "風量自動設定"),
+            (b"\x31", "レベル1"), (b"\x32", "レベル2"),
+            (b"\x33", "レベル3"), (b"\x34", "レベル4"), (b"\x35", "レベル5"),
+        ]
+        enums[0xA3] = [(b"\x31", "OFF"), (b"\x41", "上下"), (b"\x42", "左右")]
+        enums[0xA5] = [(b"\x54", "中"), (b"\x52", "右中"), (b"\x6f", "すべて")]
+        writable = self.WRITABLE | {0xA3, 0xA5}
+        mra = FakeMra({0x80: (b"\x30", b"\x31")}, enums=enums,
+                      numbers=self.NUMBERS, settable=writable)
+        policy = WritePolicy(default="deny",
+                             allow_classes={"0x0130": sorted(writable)})
+        self.app.cfg.write_policy.default = "deny"
+        self.app.cfg.write_policy.allow_classes = {"0x0130": sorted(writable)}
+        supported = [0x80, 0xA0, 0xA3, 0xA5, 0xB0, 0xB3, 0xBB]
+        ents = entities_for_device("192.0.2.21", self.AC, supported,
+                                   policy, mra, set_epcs=set(writable))
+        override = {
+            "min_temp": 16,
+            "max_temp": 31,
+            "modes": ["heat", "cool", "dry", "fan_only"],
+            "mode_codes": {"fan_only": 0x40},
+            "fan_modes": [
+                {"label": "Auto", "edt": 0x41},
+                {"label": "Quiet", "edt": 0x31},
+                {"label": "High", "edt": 0x35},
+            ],
+            "swing_modes": [
+                {"label": "Vertical", "epcs": {0xA3: 0x41}, "match": {0xA3: 0x41}},
+                {"label": "Off", "epcs": {0xA3: 0x31}, "match": {0xA3: 0x31}},
+            ],
+            "swing_horizontal_modes": [
+                {"label": "Swing", "epcs": {0xA3: 0x42, 0xA5: 0x6F}, "match": {0xA3: 0x42}},
+                {"label": "Center", "epcs": {0xA3: 0x31, 0xA5: 0x54}, "match": {0xA3: 0x31, 0xA5: 0x54}},
+                {"label": "Right", "epcs": {0xA3: 0x31, 0xA5: 0x52}, "match": {0xA3: 0x31, 0xA5: 0x52}},
+            ],
+        }
+        cl = climate_spec("192.0.2.21", self.AC, ents, override=override)
+        self.assertIsNotNone(cl)
+        _, raw_cfg = climate_config(cl, "192.0.2.21", self.AC,
+                                    "elgawa", "homeassistant",
+                                    "AC #01", "ECHONET Lite 0x0130",
+                                    "elgawa/availability")
+        cfg_d = json.loads(raw_cfg)
+        self.assertEqual((cfg_d["min_temp"], cfg_d["max_temp"]), (16.0, 31.0))
+        self.assertEqual(cfg_d["modes"], ["off", "heat", "cool", "dry", "fan_only"])
+        self.assertEqual(cfg_d["fan_modes"], ["Auto", "Quiet", "High"])
+        self.assertEqual(cfg_d["swing_modes"], ["Vertical", "Off"])
+        self.assertEqual(cfg_d["swing_horizontal_modes"], ["Swing", "Center", "Right"])
+        self.assertEqual(cfg_d["swing_mode_command_topic"],
+                         "elgawa/192.0.2.21/013001/climate/swing_mode")
+        self.assertEqual(cfg_d["swing_horizontal_mode_command_topic"],
+                         "elgawa/192.0.2.21/013001/climate/swing_horizontal_mode")
+
+        key = "192.0.2.21|013001"
+        self.app.devices[key] = {
+            "ip": "192.0.2.21", "eoj": self.AC, "port": 3610,
+            "transport": "unicast",
+            "values": {0x80: b"\x30", 0xB0: b"\x40", 0xB3: b"\x18",
+                       0xA0: b"\x31", 0xA3: b"\x31", 0xA5: b"\x54", 0xBB: b"\x17"},
+            "supported": supported, "entities": ents,
+            "set_epcs": sorted(writable),
+            "tier_fast": [], "tier_slow": supported,
+            "last_fast": 0.0, "last_slow": 0.0, "last_any_get": 0.0,
+            "last_success": time.time(), "online": True,
+            "climate": cl,
+        }
+        # State publishing reflects custom mode_code 0x40, fan label, and swings
+        self.pubs.clear()
+        await self.app._publish_climate(self.app.devices[key])
+        st = {p[0].rsplit("/", 1)[-1]: p[1] for p in self.pubs if "/climate/" in p[0]}
+        self.assertEqual(st["mode_state"], "fan_only")
+        self.assertEqual(st["fan_mode_state"], "Quiet")
+        self.assertEqual(st["swing_mode_state"], "Off")
+        self.assertEqual(st["swing_horizontal_mode_state"], "Center")
+
+        # Out-of-override temp bounds (15 < 16) rejected before hitting wire
+        self.app.client.set_props.clear()
+        await self.app._handle_climate("192.0.2.21", "013001", "temperature", b"15")
+        self.assertEqual(self.app.client.set_props, [])
+
+        # Custom mode_code (fan_only -> 0x40) sends 0x40 through full SetC gate
+        self.app.client.replies = [(Esv.SET_C_RES, None)]
+        self.app.client.read_val = b"\x40"
+        await self.app._handle_climate("192.0.2.21", "013001", "mode", b"fan_only")
+        self.assertEqual(self.app.client.set_props, [[(0xB0, b"\x40")]])
+
+        # Custom fan_mode ("High" -> 0x35) sends 0x35 through full SetC gate
+        self.app.client.set_props.clear()
+        self.app.client.replies = [(Esv.SET_C_RES, None)]
+        self.app.client.read_val = b"\x35"
+        await self.app._handle_climate("192.0.2.21", "013001", "fan_mode", b"High")
+        self.assertEqual(self.app.client.set_props, [[(0xA0, b"\x35")]])
+
+        # Multi-EPC horizontal swing: Center (a3=31, a5=54) -> Right (a3=31, a5=52)
+        # skips unchanged 0xA3 and writes only 0xA5
+        self.app.client.set_props.clear()
+        self.app.client.replies = [(Esv.SET_C_RES, None)]
+        self.app.client.read_val = b"\x52"
+        await self.app._handle_climate("192.0.2.21", "013001",
+                                       "swing_horizontal_mode", b"Right")
+        self.assertEqual(self.app.client.set_props, [[(0xA5, b"\x52")]])
+
+        # Switching to Swing writes both changed EPCs (0xA3=42 and 0xA5=6f)
+        self.app.client.set_props.clear()
+        self.app.client.replies = [(Esv.SET_C_RES, None), (Esv.SET_C_RES, None)]
+        self.app.client.read_val = b"\x42"
+        await self.app._handle_climate("192.0.2.21", "013001",
+                                       "swing_horizontal_mode", b"Swing")
+        self.assertEqual(self.app.client.set_props,
+                         [[(0xA3, b"\x42")], [(0xA5, b"\x6f")]])
+        # Match condition {0xA3: 0x42} matches "Swing" even if 0xA5 differs
+        self.app.devices[key]["values"][0xA3] = b"\x42"
+        self.app.devices[key]["values"][0xA5] = b"\x52"
+        self.pubs.clear()
+        await self.app._publish_climate(self.app.devices[key])
+        st2 = {p[0].rsplit("/", 1)[-1]: p[1] for p in self.pubs if "/climate/" in p[0]}
+        self.assertEqual(st2["swing_horizontal_mode_state"], "Swing")
+
+    def test_climate_swing_group_suppressed_when_epc_not_writable(self) -> None:
+        # If 0xA5 is read-only (not in write_policy), horizontal swing group is omitted
+        enums = dict(self.ENUMS)
+        enums[0xA3] = [(b"\x31", "OFF"), (b"\x41", "上下")]
+        enums[0xA5] = [(b"\x54", "中")]
+        writable_map = self.WRITABLE | {0xA3, 0xA5}
+        mra = FakeMra({0x80: (b"\x30", b"\x31")}, enums=enums,
+                      numbers=self.NUMBERS, settable=writable_map)
+        # Allow 0xA3 but NOT 0xA5 in write_policy
+        policy = WritePolicy(default="deny",
+                             allow_classes={"0x0130": sorted(self.WRITABLE | {0xA3})})
+        ents = entities_for_device("192.0.2.21", self.AC,
+                                   [0x80, 0xA0, 0xA3, 0xA5, 0xB0, 0xB3],
+                                   policy, mra, set_epcs=set(writable_map))
+        override = {
+            "swing_modes": [
+                {"label": "Vertical", "epcs": {0xA3: 0x41}, "match": {0xA3: 0x41}},
+                {"label": "Off", "epcs": {0xA3: 0x31}, "match": {0xA3: 0x31}},
+            ],
+            "swing_horizontal_modes": [
+                {"label": "Center", "epcs": {0xA3: 0x31, 0xA5: 0x54}, "match": {0xA3: 0x31, 0xA5: 0x54}},
+            ],
+        }
+        cl = climate_spec("192.0.2.21", self.AC, ents, override=override)
+        self.assertIsNotNone(cl)
+        self.assertEqual(cl.swing_modes, ["Vertical", "Off"])
+        self.assertEqual(cl.hswing_modes, [])
+
 
 class FanCardTests(unittest.IsolatedAsyncioTestCase):
     """HA fan CARD over the air cleaner (0x0135). Power reuses the
@@ -2986,6 +3135,8 @@ class CommandSubscriptionMatchTests(unittest.TestCase):
             topic_climate("elgawa", "192.0.2.20", ac, "mode"),
             topic_climate("elgawa", "192.0.2.20", ac, "temperature"),
             topic_climate("elgawa", "192.0.2.20", ac, "fan_mode"),
+            topic_climate("elgawa", "192.0.2.20", ac, "swing_mode"),
+            topic_climate("elgawa", "192.0.2.20", ac, "swing_horizontal_mode"),
             topic_fan("elgawa", "192.0.2.21", ap, "percentage"),
             topic_fan("elgawa", "192.0.2.21", ap, "preset_mode"),
             topic_refresh("elgawa", "192.0.2.20", ac),
@@ -3006,6 +3157,8 @@ class CommandSubscriptionMatchTests(unittest.TestCase):
             topic_climate("elgawa", "192.0.2.20", ac, "temperature_state"),
             topic_climate("elgawa", "192.0.2.20", ac, "fan_mode_state"),
             topic_climate("elgawa", "192.0.2.20", ac, "current_temperature"),
+            topic_climate("elgawa", "192.0.2.20", ac, "swing_mode_state"),
+            topic_climate("elgawa", "192.0.2.20", ac, "swing_horizontal_mode_state"),
             topic_fan("elgawa", "192.0.2.21", ap, "percentage_state"),
             topic_fan("elgawa", "192.0.2.21", ap, "preset_mode_state"),
         ]

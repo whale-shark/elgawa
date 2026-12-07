@@ -157,6 +157,41 @@ name = "Field B"
             ],
         )
 
+    def test_climate_override_round_trip(self) -> None:
+        raw = """\
+[mqtt]
+host = "192.0.2.10"
+
+[devices."192.0.2.50"]
+room = "Room A"
+
+[devices."192.0.2.50".climate]
+min_temp = 16
+max_temp = 31
+modes = ["heat", "cool", "dry", "fan_only"]
+mode_codes = { fan_only = "0x40" }
+fan_modes = [
+  { label = "Auto", edt = "0x41" },
+  { label = "Quiet", edt = "0x31" },
+  { label = "High", edt = "0x35" },
+]
+swing_modes = [
+  { label = "Vertical", edt = "0x41" },
+  { label = "Off", edt = "0x31" },
+]
+swing_horizontal_modes = [
+  { label = "Swing", epcs = { "0xa3" = "0x42", "0xa5" = "0x6f" }, match = { "0xa3" = "0x42" } },
+  { label = "Center", epcs = { "0xa3" = "0x31", "0xa5" = "0x54" } },
+]
+"""
+        base = _load_text(raw)
+        rendered = render_config({"config_toml": raw})
+        cfg = _load_text(rendered)
+        self.assertEqual(
+            cfg.discovery.device_overrides["192.0.2.50"],
+            base.discovery.device_overrides["192.0.2.50"],
+        )
+
     def test_emit_toml_array_of_tables_and_edge_cases(self) -> None:
         data = {
             "empty_list": [],

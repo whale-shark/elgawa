@@ -488,6 +488,8 @@ class BridgeApp:
             (f"{self.base}/+/+/climate/mode", 1),
             (f"{self.base}/+/+/climate/temperature", 1),
             (f"{self.base}/+/+/climate/fan_mode", 1),
+            (f"{self.base}/+/+/climate/swing_mode", 1),
+            (f"{self.base}/+/+/climate/swing_horizontal_mode", 1),
             (f"{self.base}/+/+/fan/percentage", 1),
             (f"{self.base}/+/+/fan/preset_mode", 1),
             (f"{self.base}/+/+/refresh", 1),        # per-device refresh
@@ -656,7 +658,8 @@ class BridgeApp:
         # Official HA climate CARD over the AC's actionable
         # member entities (0x0130 only). Recomputed from the CURRENT entity
         # kinds every publish, so policy/Set-map drift removes the card too.
-        cl = climate_spec(ip, eoj, d["entities"])
+        cl = climate_spec(ip, eoj, d["entities"],
+                          self._quirks(ip, eoj.hex()).get("climate"))
         d["climate"] = cl
         if cl is not None:
             ctopic, cpayload = climate_config(
@@ -1579,6 +1582,22 @@ class BridgeApp:
                 payl = "None"
             await self._safe_pub(t("current_temperature"), payl,
                                  retain=True, qos=1)
+        if cl.swing_modes:
+            sw_val = "None"
+            for lbl, pairs in cl.swing_matchers:
+                if all(v.get(epc) == edt for epc, edt in pairs):
+                    sw_val = lbl
+                    break
+            await self._safe_pub(t("swing_mode_state"), sw_val,
+                                 retain=True, qos=1)
+        if cl.hswing_modes:
+            hsw_val = "None"
+            for lbl, pairs in cl.hswing_matchers:
+                if all(v.get(epc) == edt for epc, edt in pairs):
+                    hsw_val = lbl
+                    break
+            await self._safe_pub(t("swing_horizontal_mode_state"), hsw_val,
+                                 retain=True, qos=1)
 
     async def _handle_climate(self, ip: str, eoj_hex: str, field: str,
                               payload: bytes) -> None:
@@ -1607,8 +1626,9 @@ class BridgeApp:
                 await self._handle_set(ip, eoj_hex, "80", b"OFF",
                                        source="climate")
                 return
+            code = cl.mode_code_by_ha.get(want)
             lbl = cl.label_by_ha.get(want)
-            if lbl is None:
+            if code is None and lbl is None:
                 log.warning("climate mode rejected: %r not one of %s",
                             want, cl.ha_modes)
                 self.registry.audit_set("climate", ip, eoj_hex, cl.mode_epc,
@@ -1617,21 +1637,67 @@ class BridgeApp:
             if d["values"].get(cl.power_epc) != cl.on_code:
                 await self._handle_set(ip, eoj_hex, "80", b"ON",
                                        source="climate")
-            await self._handle_set(ip, eoj_hex, "b0",
-                                   lbl.encode("utf-8"), source="climate")
+            use_lbl = lbl or want
+            sp_b0 = next((s for s in d["entities"] if s.epc == cl.mode_epc), None)
+            if sp_b0 is not None and sp_b0.codes.get(code) == use_lbl:
+                await self._handle_set(ip, eoj_hex, "b0",
+                                       use_lbl.encode("utf-8"),
+                                       source="climate")
+            else:
+                await self._handle_set(ip, eoj_hex, "b0",
+                                       use_lbl.encode("utf-8"),
+                                       source="climate", raw_code=code)
         elif field == "temperature":
+            try:
+                tval = Decimal(want)
+                if not (Decimal(cl.temp_min) <= tval <= Decimal(cl.temp_max)):
+                    log.warning("climate temp rejected: %r outside %d..%d",
+                                want, cl.temp_min, cl.temp_max)
+                    self.registry.audit_set("climate", ip, eoj_hex,
+                                            cl.temp_epc, want, "bad-payload")
+                    return
+            except InvalidOperation:
+                pass
             await self._handle_set(ip, eoj_hex, "b3", payload,
                                    source="climate")
         elif field == "fan_mode":
-            await self._handle_set(ip, eoj_hex, "a0", payload,
-                                   source="climate")
+            code = cl.fan_code_by_label.get(want)
+            if code is None:
+                log.warning("climate fan_mode rejected: %r not one of %s",
+                            want, cl.fan_modes)
+                self.registry.audit_set("climate", ip, eoj_hex, cl.fan_epc,
+                                        want, "bad-payload")
+                return
+            sp_a0 = next((s for s in d["entities"] if s.epc == cl.fan_epc), None)
+            if sp_a0 is not None and sp_a0.codes.get(code) == want:
+                await self._handle_set(ip, eoj_hex, "a0", want.encode("utf-8"),
+                                       source="climate")
+            else:
+                await self._handle_set(ip, eoj_hex, "a0", want.encode("utf-8"),
+                                       source="climate", raw_code=code)
+        elif field in ("swing_mode", "swing_horizontal_mode"):
+            table = (cl.swing_epcs_by_label if field == "swing_mode"
+                     else cl.hswing_epcs_by_label)
+            pairs = table.get(want)
+            if not pairs:
+                log.warning("climate %s rejected: %r", field, want)
+                self.registry.audit_set("climate", ip, eoj_hex, 0xA3,
+                                        want, "bad-payload")
+                return
+            changed = [(epc, edt) for epc, edt in pairs
+                       if d["values"].get(epc) != edt]
+            for epc, edt in (changed or pairs):
+                await self._handle_set(ip, eoj_hex, f"{epc:02x}",
+                                       want.encode("utf-8"),
+                                       source="climate", raw_code=edt)
         else:
             self.registry.audit_set("climate", ip, eoj_hex, 0, want,
                                     "bad-payload")
 
     async def _handle_set(self, ip: str, eoj_hex: str, epc_hex: str,
                           payload: bytes,
-                          source: str = "mqtt") -> None:
+                          source: str = "mqtt",
+                          raw_code: bytes | None = None) -> None:
         assert self.client
         d = self.devices.get(_key(ip, eoj_hex))
         epc = int(epc_hex, 16)
@@ -1663,8 +1729,10 @@ class BridgeApp:
             log.warning("set rejected by write_policy: %s 0x%s epc 0x%02x", ip, eoj_hex, epc)
             self.registry.audit_set(source, ip, eoj_hex, epc, want, "policy-deny")
             return
-        code: bytes | None = None
-        if spec.kind == "switch":
+        code: bytes | None = raw_code
+        if code is not None:
+            pass
+        elif spec.kind == "switch":
             code = (spec.on_code if want.upper() == "ON"
                     else spec.off_code if want.upper() == "OFF" else None)
         elif spec.kind == "select":
