@@ -37,6 +37,36 @@ python tools/version_check.py
 PYTHONPATH=src python -m unittest discover -s tests
 ```
 
+## ブランチ戦略とリリース手順
+
+常設ブランチは `main` 1 本のみのトランクベース運用を採用しています（`develop` ブランチは設けません）。
+
+| 場面 | ブランチ / 操作 | CI・Docker Hub への反映 |
+|---|---|---|
+| 小規模な修正・ドキュメント更新 | `main` へ直接コミット＆push | テスト通過後、Docker Hub に `:edge`・`:sha-<7桁>` を公開（`:latest` は更新しない） |
+| 機能追加・大きな変更・並行作業 | 短命ブランチ（`feat/<内容>`, `fix/<内容>`）で作業し、`main` へマージ後にブランチ削除 | PR 時はテスト（`ci.yml`）のみ実行。Docker Hub へはプッシュしない |
+| 安定版リリース | `main` 上でバージョン更新し、SemVer タグ `vX.Y.Z` を push | ソース版数とタグの一致検証・テスト通過後、Docker Hub に `:X.Y.Z`・`:X.Y`・`:latest`・`:sha-<7桁>` を公開（プレリリース `-rc.1` 等は `:latest` を更新しない） |
+
+### リリース手順（SemVer: `X.Y.Z`）
+
+- パッチ（`1.0.x`）: 後方互換のあるバグ修正・小調整
+- マイナー（`1.x.0`）: 後方互換のある機能追加・設定項目追加
+- メジャー（`x.0.0`）: 設定ファイルや MQTT 契約の破壊的変更
+
+```bash
+# 1. 3 ファイルのバージョンを一括更新（pyproject.toml / __init__.py / ha-addons/elgawa/config.yaml）
+python tools/bump_version.py 1.0.1
+
+# 2. バージョン整合・全単体テストを確認
+python tools/version_check.py
+PYTHONPATH=src python -m unittest discover -s tests
+
+# 3. コミットしてタグを push（GitHub Actions から Docker Hub へ自動公開）
+git commit -am "v1.0.1 リリース"
+git tag v1.0.1
+git push origin main --tags
+```
+
 ## バグ報告・機能提案
 
 - **バグ報告**: 再現手順、Python バージョン、該当機器のクラスコード（例: `0x0130`）、必要に応じて匿名化したログを添えて Issue を作成してください。
