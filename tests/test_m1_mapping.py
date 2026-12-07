@@ -2948,5 +2948,58 @@ class QuirksTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(d["values"][0x80], b"\x30")
 
 
+class CommandSubscriptionMatchTests(unittest.TestCase):
+    """Regression: every command_topic emitted by ha/payloads.py must match
+    at least one MQTT filter in BridgeApp._command_subscriptions()."""
+
+    @staticmethod
+    def _mqtt_matches(topic_filter: str, topic: str) -> bool:
+        f_parts = topic_filter.split("/")
+        t_parts = topic.split("/")
+        for i, fp in enumerate(f_parts):
+            if fp == "#":
+                return True
+            if i >= len(t_parts):
+                return False
+            if fp != "+" and fp != t_parts[i]:
+                return False
+        return len(f_parts) == len(t_parts)
+
+    def test_all_command_topics_are_subscribed(self) -> None:
+        from elgawa.ha.payloads import (
+            topic_climate, topic_cmd, topic_fan, topic_refresh, topic_set,
+        )
+        cfg = Config(
+            mqtt=MqttConfig(host="127.0.0.1", base_topic="elgawa"),
+            storage=StorageConfig(db_path=":memory:"),
+        )
+        app = BridgeApp(cfg)
+        try:
+            filters = [f for f, _qos in app._command_subscriptions()]
+        finally:
+            app.registry.close()
+
+        ac = Eoj(0x01, 0x30, 0x01)
+        ap = Eoj(0x01, 0x35, 0x01)
+        cmd_topics = [
+            topic_set("elgawa", "192.0.2.20", ac, 0x80),
+            topic_climate("elgawa", "192.0.2.20", ac, "mode"),
+            topic_climate("elgawa", "192.0.2.20", ac, "temperature"),
+            topic_climate("elgawa", "192.0.2.20", ac, "fan_mode"),
+            topic_fan("elgawa", "192.0.2.21", ap, "percentage"),
+            topic_fan("elgawa", "192.0.2.21", ap, "preset_mode"),
+            topic_refresh("elgawa", "192.0.2.20", ac),
+            topic_cmd("elgawa", "refresh"),
+            topic_cmd("elgawa", "rescan"),
+            topic_cmd("elgawa", "mra_update"),
+        ]
+        for topic in cmd_topics:
+            with self.subTest(topic=topic):
+                self.assertTrue(
+                    any(self._mqtt_matches(flt, topic) for flt in filters),
+                    f"command topic {topic!r} does not match any filter in {filters}",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

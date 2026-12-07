@@ -478,6 +478,18 @@ class BridgeApp:
             self._vp_busy.discard(key)
 
     # ------------------------------------------------------------------ mqtt
+    def _command_subscriptions(self) -> list[tuple[str, int]]:
+        """MQTT command-topic filters subscribed on every broker connect."""
+        return [
+            (f"{self.base}/+/+/+/set", 1),
+            (f"{self.base}/+/+/climate/+", 1),      # climate card
+            (f"{self.base}/+/+/fan/+", 1),          # fan card
+            (f"{self.base}/+/+/refresh", 1),        # per-device refresh
+            (f"{self.base}/cmd/refresh", 1),        # global refresh
+            (f"{self.base}/cmd/rescan", 1),         # global rescan
+            (f"{self.base}/cmd/mra_update", 1),     # MRA re-check
+        ]
+
     async def _connect_loop(self) -> None:
         # some brokers (e.g. 192.0.2.10) force-close CONNECTs carrying a
         # Will with QoS>0 (verified 2026-11-16: bare CONNACK 0x00 accepted,
@@ -494,15 +506,7 @@ class BridgeApp:
                 # every CONNECT, not only the first one
                 await self.mqtt.connect(will=will)
                 backoff = 2.0
-                await self.mqtt.subscribe([
-                    (f"{self.base}/+/+/+/set", 1),
-                    (f"{self.base}/+/+/+/climate/+", 1),      # climate card
-                    (f"{self.base}/+/+/+/fan/+", 1),          # fan card
-                    (f"{self.base}/+/+/refresh", 1),          # per-device refresh
-                    (f"{self.base}/cmd/refresh", 1),          # global refresh
-                    (f"{self.base}/cmd/rescan", 1),           # global rescan
-                    (f"{self.base}/cmd/mra_update", 1),       # MRA re-check
-                ])
+                await self.mqtt.subscribe(self._command_subscriptions())
                 await self.mqtt.publish(self.avail_topic, "online", qos=1, retain=True)
                 await self._republish_all()
                 log.info("mqtt connected (%s:%d)", self.cfg.mqtt.host, self.cfg.mqtt.port)
