@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 
+from .. import __version__
 from ..core.message import Eoj
 from ..mapping.entities import EntitySpec, device_identifiers
 
@@ -315,6 +316,16 @@ def refresh_button_config(
     return topic, json.dumps(payload, ensure_ascii=False, sort_keys=True)
 
 
+def _bridge_device() -> dict:
+    return {
+        "identifiers": ["elgawa-bridge"],
+        "name": "elgawa ブリッジ",
+        "model": "elgawa",
+        "manufacturer": "elgawa",
+        "sw_version": __version__,
+    }
+
+
 def bridge_button_config(
     cmd: str,
     name: str,
@@ -336,12 +347,7 @@ def bridge_button_config(
             "payload_unavailable": "offline",
         }],
         "availability_mode": "all",
-        "device": {
-            "identifiers": ["elgawa-bridge"],
-            "name": "elgawa ブリッジ",
-            "model": "elgawa",
-            "manufacturer": "elgawa",
-        },
+        "device": _bridge_device(),
     }
     topic = f"{discovery_prefix}/button/{slug(base)}/{uid}/config"
     return topic, json.dumps(payload, ensure_ascii=False, sort_keys=True)
@@ -374,12 +380,7 @@ def bridge_update_config(
             "payload_unavailable": "offline",
         }],
         "availability_mode": "all",
-        "device": {
-            "identifiers": ["elgawa-bridge"],
-            "name": "elgawa ブリッジ",
-            "model": "elgawa",
-            "manufacturer": "elgawa",
-        },
+        "device": _bridge_device(),
     }
     topic = f"{discovery_prefix}/update/{slug(base)}/{uid}/config"
     return topic, json.dumps(payload, ensure_ascii=False, sort_keys=True)

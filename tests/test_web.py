@@ -118,11 +118,14 @@ class WebConsoleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         self.assertIn("elgawa", body)
         self.assertIn("縁側コンソール", body)
+        self.assertIn('id="hver"', body)
 
     async def test_summary_and_device_rows(self):
+        from elgawa import __version__
         status, s = await asyncio.to_thread(self._get, "/api/summary")
         self.assertEqual(status, 200)
         self.assertEqual(s["name"], "elgawa")
+        self.assertEqual(s["version"], __version__)
         self.assertGreaterEqual(s["devices_total"], 1)
         self.assertGreaterEqual(s["devices_online"], 1)
         self.assertFalse(s["mqtt_connected"])  # never connected in this test

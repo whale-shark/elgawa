@@ -13,6 +13,7 @@ import sys
 import time
 from datetime import datetime
 
+from .. import __version__
 from ..core.esv import Esv, esv_name
 from ..core.message import (
     Eoj,
@@ -302,6 +303,7 @@ def add_endpoint_opts(sp: argparse.ArgumentParser) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="elgawa", description="ECHONET Lite v2 CLI and bridge")
+    ap.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sp = sub.add_parser("scan", help="discover nodes and (optionally) interview devices")

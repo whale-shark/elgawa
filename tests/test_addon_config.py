@@ -240,6 +240,15 @@ swing_horizontal_modes = [
 
     def test_version_declarations_match(self) -> None:
         import importlib.util
+        import io
+        import json
+        import shutil
+        from contextlib import redirect_stdout
+        from pathlib import Path
+        from elgawa import __version__
+        from elgawa.cli.main import build_parser
+        from elgawa.ha.payloads import bridge_button_config, bridge_update_config
+
         spec = importlib.util.spec_from_file_location(
             "version_check", os.path.join(ROOT, "tools", "version_check.py")
         )
@@ -248,9 +257,55 @@ swing_horizontal_modes = [
         versions = mod.read_versions()
         self.assertEqual(len(set(versions.values())), 1, f"mismatch: {versions}")
         ver = next(iter(versions.values()))
+        self.assertEqual(ver, __version__)
         self.assertEqual(mod.main([]), 0)
         self.assertEqual(mod.main(["--tag", f"v{ver}"]), 0)
         self.assertEqual(mod.main(["--tag", "v0.0.0"]), 1)
+
+        # HA bridge parent device exposes sw_version
+        _, btn_raw = bridge_button_config(
+            "rescan", "再スキャン", "elgawa", "homeassistant", "elgawa/availability"
+        )
+        _, upd_raw = bridge_update_config(
+            "elgawa", "homeassistant", "elgawa/availability"
+        )
+        self.assertEqual(json.loads(btn_raw)["device"]["sw_version"], __version__)
+        self.assertEqual(json.loads(upd_raw)["device"]["sw_version"], __version__)
+
+        # CLI --version outputs "elgawa <version>"
+        buf = io.StringIO()
+        with redirect_stdout(buf), self.assertRaises(SystemExit) as cm:
+            build_parser().parse_args(["--version"])
+        self.assertEqual(cm.exception.code, 0)
+        self.assertEqual(buf.getvalue().strip(), f"elgawa {__version__}")
+
+        # bump_version updates a temporary copy cleanly and passes read_versions
+        bspec = importlib.util.spec_from_file_location(
+            "bump_version", os.path.join(ROOT, "tools", "bump_version.py")
+        )
+        bmod = importlib.util.module_from_spec(bspec)
+        bspec.loader.exec_module(bmod)
+        tmp = Path(ROOT) / "var" / "tmp_bump_test"
+        if tmp.exists():
+            shutil.rmtree(tmp)
+        try:
+            (tmp / "src" / "elgawa").mkdir(parents=True)
+            (tmp / "ha-addons" / "elgawa").mkdir(parents=True)
+            for rel in ("pyproject.toml", "src/elgawa/__init__.py", "ha-addons/elgawa/config.yaml"):
+                shutil.copy2(Path(ROOT) / rel, tmp / rel)
+            bmod.bump_versions("2.3.4", root=tmp)
+            self.assertEqual(
+                mod.read_versions(root=tmp),
+                {
+                    "pyproject.toml": "2.3.4",
+                    "src/elgawa/__init__.py": "2.3.4",
+                    "ha-addons/elgawa/config.yaml": "2.3.4",
+                },
+            )
+            with self.assertRaises(ValueError):
+                bmod.bump_versions("not-a-semver", root=tmp)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def test_addon_config_standalone_config_in(self) -> None:
         src = os.path.join(ROOT, "var", "tmp_standalone_in.toml")

@@ -56,6 +56,7 @@ h2{font-size:15px;margin:2px 0 10px}
 <body>
 <header>
   <h1>elgawa <small>— ECHONET Lite 縁側コンソール</small></h1>
+  <span id="hver" class="badge">v…</span>
   <span id="hcount" class="badge">devices …</span>
   <span id="hmqtt" class="badge">mqtt …</span>
   <span id="hmra" class="badge">MRA …</span>
@@ -111,7 +112,8 @@ function tab(t){tabCur=t;
 }
 async function poll(){
   const s=await j('/api/summary');
-  if(s.name){$('hcount').textContent=`機器 ${s.devices_online}/${s.devices_total} online`;
+  if(s.name){if(s.version)$('hver').textContent='v'+s.version;
+    $('hcount').textContent=`機器 ${s.devices_online}/${s.devices_total} online`;
     $('hmqtt').textContent='mqtt '+(s.mqtt_connected?'接続':'切断');
     $('hmqtt').className='badge '+(s.mqtt_connected?'on':'off');
     const m=s.mra||{}; $('hmra').textContent=`MRA ${m.installed_version||'?'}${m.latest_version&&m.latest_version!==m.installed_version?' → '+m.latest_version:''}`;}

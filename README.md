@@ -138,6 +138,7 @@ PYTHONPATH=src python -m unittest discover -s tests
 | `tools/vendor_watch.py` | Home Assistant 上の `0xF0–0xFE` エンティティの変化回数集計（読み取り専用） |
 | `tools/ha_check.py` | Home Assistant 側の登録状態とローカルレジストリの整合検証（読み取り専用） |
 | `tools/version_check.py` | `pyproject.toml`・`src/elgawa/__init__.py`・`ha-addons/elgawa/config.yaml` のバージョン一致検査（`--tag` で Git タグ照合） |
+| `tools/bump_version.py` | 上記 3 ファイルのバージョン番号を一括更新（例: `python tools/bump_version.py 1.1.0`） |
 
 ---
 

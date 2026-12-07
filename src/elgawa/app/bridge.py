@@ -19,6 +19,7 @@ import time
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from .. import __version__
 from ..config import Config
 from ..core.esv import Esv
 from ..core.message import EPC_MAP_GET, Eoj, Message, Property
@@ -228,8 +229,8 @@ class BridgeApp:
         self.endpoint.add_message_handler(self._on_el)
         self.mqtt.set_message_handler(self._on_mqtt)
         self._adopt_persisted()
-        log.info("bridge starting: mqtt=%s:%d base=%s db=%s mra=%s",
-                 self.cfg.mqtt.host, self.cfg.mqtt.port, self.base,
+        log.info("bridge starting: version=%s mqtt=%s:%d base=%s db=%s mra=%s",
+                 __version__, self.cfg.mqtt.host, self.cfg.mqtt.port, self.base,
                  self.cfg.storage.db_path,
                  self.mra.meta.get("dataVersion", "-") if self.mra else "-")
         await self._reprobe_transport()

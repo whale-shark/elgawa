@@ -32,6 +32,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from ..mapping.entities import render_value
+from .. import __version__
 from .logsink import RingSink
 
 LOG = logging.getLogger("elgawa.web")
@@ -264,6 +265,7 @@ class _Handler(BaseHTTPRequestHandler):
         now = time.time()
         return {
             "name": "elgawa",
+            "version": __version__,
             "role": "ECHONET Lite 2 bridge web console",
             "base_topic": app.base,
             "devices_total": len(devs),
