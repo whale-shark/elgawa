@@ -10,13 +10,15 @@ the config itself, never from hardcoded site values.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import tomllib
 import unittest
+from types import SimpleNamespace
 
 from elgawa.cli.addon import (
     DB_PATH, DEFAULT_CONFIG_TOML, MQTT_SERVICE_HOST, ConfigInputError,
-    emit_toml, render_config,
+    cmd_addon_config, emit_toml, render_config,
 )
 from elgawa.config import load_config
 
@@ -228,8 +230,37 @@ swing_horizontal_modes = [
         with open(ep, encoding="utf-8") as fh:
             ep_text = fh.read()
         self.assertIn("ELGAWA_MFR_XLSX=/data/mfr/list_code.xlsx", ep_text)
+        self.assertIn("--config-in /config/config.toml", ep_text)
+        self.assertIn("ELGAWA_CONFIG", ep_text)
         from elgawa.spec.mfr import DEFAULT_XLSX
         self.assertTrue(DEFAULT_XLSX.is_absolute())
+
+    def test_addon_config_standalone_config_in(self) -> None:
+        src = os.path.join(ROOT, "var", "tmp_standalone_in.toml")
+        dst = os.path.join(ROOT, "var", "tmp_standalone_out.toml")
+        os.makedirs(os.path.dirname(src), exist_ok=True)
+        try:
+            with open(src, "w", encoding="utf-8") as fh:
+                fh.write(
+                    '[mqtt]\nhost = "192.0.2.10"\n'
+                    '[web]\nenabled = true\nport = 8088\n'
+                )
+            args = SimpleNamespace(options="", config_in=src, out=dst)
+            rc = asyncio.run(cmd_addon_config(args))
+            self.assertEqual(rc, 0)
+            cfg = load_config(dst)
+            self.assertEqual(cfg.mqtt.host, "192.0.2.10")
+            self.assertEqual(cfg.storage.db_path, DB_PATH)
+            self.assertEqual(cfg.web.port, 8088)
+            # missing --config-in file fails fast (rc=2), never falls back silently
+            missing = SimpleNamespace(options="", config_in=src + ".missing", out=dst)
+            self.assertEqual(asyncio.run(cmd_addon_config(missing)), 2)
+        finally:
+            for p in (src, dst):
+                try:
+                    os.remove(p)
+                except FileNotFoundError:
+                    pass
 
 
 if __name__ == "__main__":

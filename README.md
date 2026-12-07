@@ -112,7 +112,7 @@ PYTHONPATH=src python -m elgawa audit --config config/config.toml
 ## HAOS アドオン / Docker での運用
 
 - **Home Assistant OS（HAOS）アドオン**: `ha-addons/elgawa/` をアドオンリポジトリとして利用できます。起動時の MRA・メーカー表自動取得、`host_network: true`、Mosquitto サービス連携（`services: [mqtt:need]`）、`/data` 永続化に対応しています。導入・移行手順は [docs/haos-addon.md](docs/haos-addon.md) および [ha-addons/README.md](ha-addons/README.md) を参照してください。
-- **Docker**: ECHONET Lite のマルチキャスト（`224.0.23.0`）と UDP `:3610` を家電と同一 L2 で送受信するため、Linux ホスト上で `--network host`（または同一サブネットの macvlan）を指定して実行してください。
+- **Docker / Docker Compose**: ECHONET Lite のマルチキャスト（`224.0.23.0`）と UDP `:3610` を家電と同一 L2 で送受信するため、Linux ホスト上で `network_mode: host` を指定し、`config.toml` を `/config/config.toml:ro`、永続データディレクトリを `/data` にマウントして起動します（SQLite・MRA・メーカー表は自動的に `/data` へ永続化されます）。GitHub Actions（`.github/workflows/docker.yml`）に `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` シークレットを設定すると、`main` プッシュまたは `v*` タグ時にマルチアーキテクチャ（`linux/amd64`, `linux/arm64`）イメージが自動ビルド＆プッシュされます。
 
 ---
 

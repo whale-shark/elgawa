@@ -1,15 +1,27 @@
 #!/bin/sh
-# HAOS add-on entrypoint. The Supervisor mounts its private,
-# persistent data dir at /data; options arrive as /data/options.json.
+# Container entrypoint supporting both:
+#   1) Standalone Docker / Compose: mount config at /config/config.toml
+#      (or point ELGAWA_CONFIG at a mounted TOML file).
+#   2) HAOS add-on: Supervisor mounts /data and provides /data/options.json.
 set -eu
 
-python -m elgawa addon-config \
-    --options /data/options.json --out /data/config.toml
+if [ -n "${ELGAWA_CONFIG:-}" ]; then
+    python -m elgawa addon-config \
+        --config-in "$ELGAWA_CONFIG" --out /data/config.toml
+elif [ -f /config/config.toml ]; then
+    python -m elgawa addon-config \
+        --config-in /config/config.toml --out /data/config.toml
+else
+    python -m elgawa addon-config \
+        --options /data/options.json --out /data/config.toml
+fi
 
 # Persist the official manufacturer code table under /data alongside MRA
 # (fetched automatically at startup when absent).
-export ELGAWA_MFR_XLSX=/data/mfr/list_code.xlsx
+if [ -z "${ELGAWA_MFR_XLSX:-}" ]; then
+    export ELGAWA_MFR_XLSX=/data/mfr/list_code.xlsx
+fi
 
-# exec keeps PID 1 semantics: SIGTERM from the Supervisor reaches the
-# bridge directly (clean offline publish within the manifest timeout).
+# exec keeps PID 1 semantics: SIGTERM from Docker/Supervisor reaches the
+# bridge directly (clean offline publish within the stop timeout).
 exec python -u -m elgawa serve --config /data/config.toml

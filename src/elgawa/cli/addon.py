@@ -148,11 +148,20 @@ def render_config(options: dict) -> str:
 
 
 async def cmd_addon_config(args) -> int:  # mirrors the other cmd_* entry points
-    try:
-        with open(args.options, encoding="utf-8") as fh:
-            options = json.load(fh)
-    except FileNotFoundError:
-        options = {}
+    config_in = getattr(args, "config_in", "") or ""
+    if config_in:
+        try:
+            with open(config_in, encoding="utf-8") as fh:
+                options = {"config_toml": fh.read()}
+        except FileNotFoundError:
+            print(f"addon-config: config file not found: {config_in}", flush=True)
+            return 2
+    else:
+        try:
+            with open(args.options, encoding="utf-8") as fh:
+                options = json.load(fh)
+        except FileNotFoundError:
+            options = {}
     try:
         text = render_config(options)
     except (ConfigInputError, TypeError) as exc:

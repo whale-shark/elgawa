@@ -350,9 +350,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     from .addon import cmd_addon_config
     sp = sub.add_parser("addon-config",
-                        help="render HAOS add-on options.json into a "
-                             "runtime config.toml")
+                        help="render HAOS add-on options.json (or standalone "
+                             "config.toml via --config-in) into a runtime "
+                             "config.toml")
     sp.add_argument("--options", metavar="FILE", default="/data/options.json")
+    sp.add_argument("--config-in", metavar="FILE", default="",
+                    help="read standalone TOML config directly instead of options.json")
     sp.add_argument("--out", metavar="FILE", default="",
                     help="write to this path (default: stdout)")
     sp.set_defaults(func=cmd_addon_config)
