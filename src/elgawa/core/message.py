@@ -1,9 +1,9 @@
-"""Core frame codec for ECHONET Lite v2 ("ECHONET Lite 2").
+"""Core frame codec for ECHONET Lite Format 1 (EHD1=0x10, EHD2=0x81).
 
 UDP frame layout (LAN, UDP port 3610, discovery multicast 224.0.23.0)::
 
-    EHD1  1B = 0x10   (frame format version)
-    EHD2  1B = 0x81   (data format)
+    EHD1  1B = 0x10   (ECHONET Lite header 1: ECHONET Lite specification)
+    EHD2  1B = 0x81   (ECHONET Lite header 2: Format 1)
     TID   2B (BE)     transaction id
     SEOJ  3B          source EOJ (class group, class, instance)
     DEOJ  3B          destination EOJ
@@ -16,8 +16,8 @@ PDC (property data counter): values < 0xC0 are the direct EDT length;
 0xC0 = the following 1 byte is the length; 0xC1 = the following 2 bytes are
 the length (needed for long property maps such as 0x9D/0x9E/0x9F).
 
-Layout/constants derived from the MIT-licensed reference implementation
-node-echonet-lite v0.6.0 (github.com/futomi/node-echonet-lite core.js/lan.js).
+Frame layout and constants follow the ECHONET Lite Specification Ver.1.14
+Part 2 (ECHONET Lite Communication Middleware Specifications), Section 3.2.
 """
 from __future__ import annotations
 

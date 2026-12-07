@@ -1,9 +1,10 @@
 """Mirror the bridge source into the HAOS add-on app folder.
 
 The Supervisor builds ha-addons/elgawa/ as a standalone
-build context, so the runtime bridge source must live inside it:
+build context, so the runtime bridge source and license must live inside it:
 
     src/elgawa/**  ->  ha-addons/elgawa/rootfs/opt/bridge/src/elgawa/**
+    LICENSE        ->  ha-addons/elgawa/rootfs/opt/bridge/LICENSE
 
 (__pycache__ excluded; byte-identical copies otherwise.)
 Third-party reference datasets (data/mra, data/mfr) are intentionally NOT
@@ -25,6 +26,9 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "ha-addons" / "elgawa" / "rootfs" / "opt" / "bridge"
 PAIRS = [
     (ROOT / "src" / "elgawa", APP / "src" / "elgawa"),
+]
+FILE_PAIRS = [
+    (ROOT / "LICENSE", APP / "LICENSE"),
 ]
 
 
@@ -60,6 +64,22 @@ def main() -> int:
             else:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
+    for src, target in FILE_PAIRS:
+        if not src.is_file():
+            print(f"addon_sync: missing source {src}", file=sys.stderr)
+            return 2
+        data = src.read_bytes()
+        cur = target.read_bytes() if target.is_file() else None
+        if cur == data:
+            continue
+        drift += 1
+        digest = hashlib.sha256(data).hexdigest()[:12]
+        if args.check:
+            print(f"stale: {src.name} ({'missing' if cur is None else 'differs'}"
+                  f", src sha {digest})", file=sys.stderr)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
     # deletions: files in the mirror with no source are removed on sync
     if not args.check:
         for src, dst in PAIRS:
@@ -77,7 +97,7 @@ def main() -> int:
             return 1
         print("addon_sync: mirror is current")
         return 0
-    total = sum(len(_files(s)) for s, _ in PAIRS)
+    total = sum(len(_files(s)) for s, _ in PAIRS) + len(FILE_PAIRS)
     print(f"addon_sync: mirrored {total} files into {APP}")
     return 0
 

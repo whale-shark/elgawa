@@ -2,9 +2,8 @@
 
 Boots the interview+adopt+discovery-build pipeline over EVERY class in the
 loaded MRA dataset (the 55 device definition files that ship in data/) plus
-two classes the dataset does NOT define: 0x0110 (家庭用照明, present in the
-built-in names table but absent from MRA v1.4.0) and 0x0AFF (fully unknown
-EOJ). Acceptance per the roadmap: every class adopts, unknown/undefined
+two classes the dataset does NOT define: 0x0110 and 0x0AFF (absent from
+MRA v1.4.0). Acceptance per the roadmap: every class adopts, unknown/undefined
 surfaces stay visible as plain sensors, fallback names appear where no
 official label exists, and no mapping path crashes.
 

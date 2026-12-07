@@ -1,9 +1,8 @@
-"""ECHONET Lite v2 service codes (ESV).
+"""ECHONET Lite service codes (ESV).
 
-Values/semantics taken from the MIT-licensed reference implementation
-node-echonet-lite v0.6.0 (github.com/futomi/node-echonet-lite, lib/core/core.js
-esv_keyword_map), which implements the ECHONET Lite v2 ("ECHONET Lite 2")
-message format.
+Values and semantics follow the ECHONET Lite Specification Ver.1.14
+Part 2 (ECHONET Lite Communication Middleware Specifications), Section 3.2.5
+(Table 3.11: ESV codes for Format 1 messages).
 """
 from __future__ import annotations
 

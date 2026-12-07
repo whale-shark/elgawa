@@ -1828,11 +1828,12 @@ class NodeGroupingTests(unittest.TestCase):
 
     def test_default_per_eoj_chained_to_bridge(self) -> None:
         app = self._app()
-        meta = app._device_meta("10.0.0.1", Eoj(0x02, 0x79, 0x01))
+        eoj = Eoj(0x02, 0x79, 0x01)
+        meta = app._device_meta("10.0.0.1", eoj)
         self.assertEqual(meta["identifiers"], ["elgawa:10.0.0.1:027901"])
         self.assertEqual(meta["via_device"], "elgawa-bridge")
         self.assertEqual(meta["name"],
-                         class_name(0x02, 0x79) + " #01 (10.0.0.1)")
+                         app._class_label(eoj) + " #01 (10.0.0.1)")
         self.assertNotIn("manufacturer", meta)
         self.assertNotIn("model", meta)
 
@@ -1935,9 +1936,10 @@ class NodeGroupingTests(unittest.TestCase):
         # the 2026-11-17 "dormant name setting" is now live: per-EOJ device
         # name = operator name + class label (labels never collapse)
         app = self._app({"10.0.0.1": {"name": "テスト室"}})
-        meta = app._device_meta("10.0.0.1", Eoj(0x02, 0x79, 0x01))
+        eoj = Eoj(0x02, 0x79, 0x01)
+        meta = app._device_meta("10.0.0.1", eoj)
         self.assertEqual(meta["name"],
-                         "テスト室 " + class_name(0x02, 0x79) + " #01 (10.0.0.1)")
+                         "テスト室 " + app._class_label(eoj) + " #01 (10.0.0.1)")
 
     def test_group_by_node_alternative_still_works(self) -> None:
         app = self._app({"10.0.0.1": {"manufacturer": "示例工業株式会社",
@@ -1953,10 +1955,11 @@ class NodeGroupingTests(unittest.TestCase):
 
     def test_class_prefix_only_under_grouping(self) -> None:
         app = self._app(group=True)
-        ents = app._build_entities("10.0.0.1", Eoj(0x01, 0x35, 0x01),
+        eoj = Eoj(0x01, 0x35, 0x01)
+        ents = app._build_entities("10.0.0.1", eoj,
                                    [0x80], app.cfg.write_policy, None)
         self.assertTrue(ents)
-        prefix = class_name(0x01, 0x35)
+        prefix = app._class_label(eoj)
         for spec in ents:
             self.assertTrue(spec.name.startswith(prefix + " "), spec.name)
         # default (bridge-chained per-EOJ): no prefix (device name carries it)
